@@ -81,7 +81,7 @@ dem iPad über „Projektdatei (JSON) laden“ aus OneDrive geöffnet.
               "plan": { "datei": "EG.jpg", "umriss": [[0.12,0.61],[0.21,0.55],[0.2,0.64]] } } ]
 ```
 - Koordinaten sind relativ zur Bildgröße: x = Pixel / Bildbreite, y = Pixel / Bildhöhe, Werte 0 bis 1, Ursprung oben
-  links. Ein Umriss ist ein Polygon mit 3 bis 12 Punkten (auch schräg), der letzte Punkt muss den ersten nicht wiederholen.
+  links. Ein Umriss ist ein Polygon mit 3 bis 60 Punkten (auch schräg), der letzte Punkt muss den ersten nicht wiederholen.
 - `datei` ist der Dateiname des Plans. Er muss zum Namen der geladenen Datei passen; Groß/Klein und `.jpg`/`.jpeg` sind
   egal. Die Bilder werden einmal je Gerät geladen (Einstellungen → Pläne laden), nicht mit der Projektdatei.
 - Alle Felder sind optional. Ohne Koordinaten gilt die Plan-Ansicht bis 1.7 (Plan selbst wählen). Raum ohne Umriss:
@@ -103,7 +103,7 @@ bleibt die Raumliste gleich. Es ändern sich nur `aufgenommen_eh` und `aufgenomm
   `schema_version`, unbekannte `art`, Einheit ohne Termin, Raum ohne Nutzung oder mit einer Nutzung, die nicht in
   `nutzungsarten` steht, Räume in der Heizzentrale, Prüfpunkt ohne `id` oder mit doppelter `id` (wird übergangen),
   Prüfpunkt mit unbekanntem `typ` (gilt als `text`), Plan ohne `datei` (wird übergangen), Umriss mit Werten außerhalb
-  0 bis 1 oder weniger als 3 Punkten (Umriss wird ignoriert), Umriss mit mehr als 12 Punkten (wird gezeigt).
+  0 bis 1 oder weniger als 3 Punkten (Umriss wird ignoriert), Umriss mit mehr als 60 Punkten (wird gezeigt).
 
 ## Toleranz
 Ältere Schreibweisen aus Version 1.0 werden weiter gelesen (`projekt_id`, `projekt_name`, `einheit_id`, `raum_id`,

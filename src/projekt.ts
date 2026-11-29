@@ -211,7 +211,7 @@ function umrissLesen(v: unknown, wo: string, warnungen: string[]): Umriss | null
     warnungen.push(`${wo}: Umriss im Plan übergangen (mindestens 3 Punkte [x, y] mit Werten von 0 bis 1 nötig).`);
     return null;
   }
-  if (punkte.length > 12) warnungen.push(`${wo}: Umriss im Plan hat ${punkte.length} Punkte (höchstens 12 vorgesehen).`);
+  if (punkte.length > 60) warnungen.push(`${wo}: Umriss im Plan hat ${punkte.length} Punkte (höchstens 60 vorgesehen).`);
   return punkte.map((p) => [p[0], p[1]] as [number, number]);
 }
 
