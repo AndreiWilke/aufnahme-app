@@ -47,7 +47,7 @@ export function DateiLaden(props: { text: string; onMeldung: (m: string, fehler:
       <input
         ref={input}
         type="file"
-        accept=".json,application/json"
+        // Kein accept: Unter iPadOS sind JSON-Dateien aus OneDrive sonst oft ausgegraut. Geprüft wird beim Einlesen.
         style={{ display: 'none' }}
         onChange={async (e) => {
           const el = e.target as HTMLInputElement;
