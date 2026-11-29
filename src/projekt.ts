@@ -11,12 +11,14 @@ import type {
   PlanAnnahme,
   PlanErsatz,
   PlanFenster,
+  PlanMarke,
   PlanPruefpunkt,
   PlanRaum,
   PlanRaumAnnahmen,
   Projekt,
   Pruefpunkt,
   Raum,
+  Umriss,
 } from './model';
 import { APP_VERSION, HZ_PUNKTE } from './model';
 import { isoJetzt } from './util';
@@ -198,6 +200,32 @@ function fensterPlanLesen(o: Obj, raum_id: string, ids: Set<string>, warnungen: 
   };
 }
 
+/** Umriss mit relativen Koordinaten. Unbrauchbares wird mit Warnung übergangen (dann keine Markierung). */
+function umrissLesen(v: unknown, wo: string, warnungen: string[]): Umriss | null {
+  if (v === undefined || v === null) return null;
+  const punkte = Array.isArray(v) ? v : [];
+  const gueltig = punkte.every(
+    (p) => Array.isArray(p) && p.length === 2 && p.every((x) => typeof x === 'number' && Number.isFinite(x) && x >= 0 && x <= 1),
+  );
+  if (punkte.length < 3 || !gueltig) {
+    warnungen.push(`${wo}: Umriss im Plan übergangen (mindestens 3 Punkte [x, y] mit Werten von 0 bis 1 nötig).`);
+    return null;
+  }
+  if (punkte.length > 12) warnungen.push(`${wo}: Umriss im Plan hat ${punkte.length} Punkte (höchstens 12 vorgesehen).`);
+  return punkte.map((p) => [p[0], p[1]] as [number, number]);
+}
+
+/** Plan mit Umriss (seit 1.8.0). Fehlt der Eintrag oder ist er null, gibt es keinen Plan. */
+function planMarkeLesen(v: unknown, wo: string, warnungen: string[]): PlanMarke | undefined {
+  if (v === undefined || v === null) return undefined;
+  const datei = istObj(v) ? str(v, 'datei') : '';
+  if (!istObj(v) || !datei) {
+    warnungen.push(`${wo}: Plan ohne „datei“ übergangen.`);
+    return undefined;
+  }
+  return { datei, umriss: umrissLesen(v['umriss'], `${wo}, ${datei}`, warnungen) };
+}
+
 function raumLesen(
   r: Obj,
   einheit_id: string,
@@ -225,6 +253,7 @@ function raumLesen(
   const quelle = str(r, 'quelle');
   const heizlast = num(r, 'heizlast_w');
   const annahmen = raumAnnahmenLesen(r['annahmen'], raum_id, warnungen);
+  const plan = planMarkeLesen(r['plan'], `Raum ${raum_id}`, warnungen);
   // Werden vor Ort keine Fenster erfasst, gibt es auch keine Fenster laut Plan zu prüfen.
   const fenster_plan = (mitFenster ? arr(r, 'fenster_plan') : [])
     .filter(istObj)
@@ -241,6 +270,7 @@ function raumLesen(
     ...('heizlast_w' in r ? { heizlast_w: heizlast } : {}),
     ...(annahmen ? { annahmen } : {}),
     ...(fenster_plan.length ? { fenster_plan } : {}),
+    ...(plan ? { plan } : {}),
   };
 }
 
@@ -270,7 +300,7 @@ function pruefpunktLesen(o: Obj, einheit_id: string, ids: Set<string>, warnungen
   };
 }
 
-function ersatzLesen(e: unknown): PlanErsatz | null {
+function ersatzLesen(e: unknown, einheit_id: string, warnungen: string[]): PlanErsatz | null {
   if (typeof e === 'string') return { eh: null, bezeichnung: e };
   if (typeof e === 'number') return { eh: e, bezeichnung: `EH ${e}` };
   if (!istObj(e)) return null;
@@ -278,7 +308,8 @@ function ersatzLesen(e: unknown): PlanErsatz | null {
   const bezeichnung = str(e, 'bezeichnung', 'wohnung', 'name', 'whg') || (eh !== null ? `EH ${eh}` : '');
   if (!bezeichnung) return null;
   const geschoss = str(e, 'geschoss', 'etage');
-  return { eh, bezeichnung, ...(geschoss ? { geschoss } : {}) };
+  const plan = planMarkeLesen(e['plan'], `Einheit ${einheit_id}, Ersatz ${bezeichnung}`, warnungen);
+  return { eh, bezeichnung, ...(geschoss ? { geschoss } : {}), ...(plan ? { plan } : {}) };
 }
 
 /**
@@ -334,6 +365,9 @@ export function projektdateiLesen(roh: unknown): Projekt {
       .filter(istObj)
       .map((o) => pruefpunktLesen(o, einheit_id, pruefIds, warnungen))
       .filter((x): x is PlanPruefpunkt => x !== null);
+    const plaene = arr(e, 'plaene')
+      .map((x) => planMarkeLesen(x, `Einheit ${einheit_id}`, warnungen))
+      .filter((x): x is PlanMarke => x !== undefined);
     return {
       einheit_id,
       eh: num(e, 'eh', 'einheit_nr'),
@@ -343,7 +377,7 @@ export function projektdateiLesen(roh: unknown): Projekt {
       datum,
       uhrzeit,
       ersatz: arr(e, 'ersatz', 'ersatzwohnungen')
-        .map(ersatzLesen)
+        .map((x) => ersatzLesen(x, einheit_id, warnungen))
         .filter((x): x is PlanErsatz => x !== null),
       raeume,
       hinweis: str(e, 'hinweis', 'notiz', 'bemerkung'),
@@ -351,6 +385,7 @@ export function projektdateiLesen(roh: unknown): Projekt {
       wohnungstyp: num(e, 'wohnungstyp'),
       dauer_min: num(e, 'dauer_min'),
       pruefpunkte,
+      ...(plaene.length ? { plaene } : {}),
     };
   });
 

@@ -62,6 +62,25 @@ export function nachVorbefuellung(alt: Messwert, neu: Messwert, annahme: number 
   return neu;
 }
 
+/**
+ * Zahl, mit der „ändern“ vorbefüllt hat. Maßgeblich ist der Stand der Annahme beim Antippen (eine neuere Projektdatei
+ * kann inzwischen eine andere Annahme enthalten). index: Platz der Zahl im Stand eines Prüfpunkts.
+ */
+function vorbefuellung(stand: string | undefined, annahme: number | null | undefined, index?: number): number | null {
+  try {
+    const s: unknown = JSON.parse(stand ?? '');
+    const w = index === undefined ? s : (s as unknown[])[index];
+    return typeof w === 'number' ? w : null;
+  } catch {
+    return annahme ?? null; // ohne Stand gilt die aktuelle Annahme
+  }
+}
+
+/** Beim Verlassen von „ändern“: Vorbefüllung unverändert (oder nur geleert)? Dann war es keine Eingabe. */
+function ohneEingabe(m: Messwert, vorbefuellt: number | null): boolean {
+  return m.wert === null || (m.status === 'geschätzt' && m.wert === vorbefuellt);
+}
+
 // ---------------- Prüfpunkte ----------------
 
 /**
@@ -78,11 +97,15 @@ function messungBehalten(m: Messwert, annahme: number | null | undefined): 'nein
  * passt: erledigt, bei typ „zahl“ Wert = Annahme mit Status „bestätigt“.
  * ändern: Eingaben offen, Zahl mit der Annahme vorbefüllt.
  * unklar: nicht prüfbar, erledigt (Notiz optional).
+ * Wechsel auf unklar und Zurücknehmen leeren eine unveränderte Vorbefüllung; echte Eingaben bleiben.
  */
 export function ppPruefen(q: Pruefpunkt, d: PlanPruefpunkt, b: Bestaetigung | null): void {
   const ann = d.annahme ?? null;
   const zahl = d.typ === 'zahl';
-  const wertAusAnnahme = q.wert.status === 'bestätigt';
+  // Nicht eingegeben, sondern aus der Annahme: „passt“ oder unveränderte Vorbefüllung von „ändern“.
+  const wertAusAnnahme =
+    q.wert.status === 'bestätigt' ||
+    (zahl && q.bestaetigung === 'geaendert' && ohneEingabe(q.wert, vorbefuellung(q.annahme_stand, ann?.wert, 1)));
   delete q.annahme_geaendert;
   if (b === null) {
     if (wertAusAnnahme) q.wert = leer();
@@ -148,6 +171,7 @@ export function raumAnnahmePruefen(r: Raum, pr: PlanRaum, k: RaumAnnahmeSchluess
     delete r.annahmen_geaendert[k];
     if (Object.keys(r.annahmen_geaendert).length === 0) delete r.annahmen_geaendert;
   }
+  const standVorher = r.annahmen_stand?.[k];
   const stand = { ...(r.annahmen_stand ?? {}) };
   if (b === null) delete stand[k];
   else stand[k] = raumStand(pr, k);
@@ -156,7 +180,8 @@ export function raumAnnahmePruefen(r: Raum, pr: PlanRaum, k: RaumAnnahmeSchluess
   if (k === 'lichte_hoehe_m') {
     const ann = pr.annahmen?.lichte_hoehe_m;
     const h = r.lichte_hoehe_m ?? leer();
-    const ausAnnahme = h.status === 'bestätigt';
+    const ausAnnahme =
+      h.status === 'bestätigt' || (vorher === 'geaendert' && ohneEingabe(h, vorbefuellung(standVorher, ann?.wert)));
     if (b === 'bestaetigt') {
       const messung = messungBehalten(h, ann?.wert);
       if (messung === 'abweichend') best[k] = 'geaendert';
@@ -172,7 +197,7 @@ export function raumAnnahmePruefen(r: Raum, pr: PlanRaum, k: RaumAnnahmeSchluess
       // „ändern“ bei ja/nein heißt fast immer das Gegenteil der Annahme.
       if (ann && ((r.beheizt_vor_ort ?? null) === null || ausAnnahme)) r.beheizt_vor_ort = beheiztAntwort(!ann.wert);
     } else if (b === 'unklar') r.beheizt_vor_ort = 'unklar';
-    else if (ausAnnahme) r.beheizt_vor_ort = null;
+    else r.beheizt_vor_ort = null;
   }
 }
 

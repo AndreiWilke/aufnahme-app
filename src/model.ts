@@ -1,7 +1,8 @@
 // Datenmodell der Aufnahme. Entspricht UEBERGABE.md Abschnitt 5 (aufnahme.json, schema_version 1).
 // Feldwerte sind feste Schlüssel; die deutschen Anzeigetexte stehen in den *_TEXT-Tabellen.
 
-export const APP_VERSION = '1.7.1';
+/** Aus package.json, beim Build eingesetzt (vite.config.ts). Nicht von Hand pflegen. */
+export const APP_VERSION: string = __APP_VERSION__;
 export const SCHEMA_VERSION = 1;
 
 /**
@@ -398,10 +399,23 @@ export interface Nutzungsart {
   soll_temp_c: number | null;
 }
 
+/** Punkt im Plan, relativ zur Bildgröße (0 bis 1). */
+export type PlanPunkt = [number, number];
+/** Umriss als Polygon (3 bis 12 Punkte). */
+export type Umriss = PlanPunkt[];
+
+/** Seit 1.8.0: Plandatei mit Umriss. umriss null: im Plan nicht markiert. */
+export interface PlanMarke {
+  datei: string;
+  umriss: Umriss | null;
+}
+
 export interface PlanErsatz {
   eh: number | null;
   bezeichnung: string;
   geschoss?: string;
+  /** Seit 1.8.0: Lage der Ersatzwohnung. */
+  plan?: PlanMarke;
 }
 
 export interface PlanRaum {
@@ -417,6 +431,8 @@ export interface PlanRaum {
   annahmen?: PlanRaumAnnahmen;
   /** Seit 1.6.0: Fenster laut Plan. */
   fenster_plan?: PlanFenster[];
+  /** Seit 1.8.0: Lage des Raums. */
+  plan?: PlanMarke;
 }
 
 /** Datenstatus laut Projektdatei: D (Dokument), A (aus Plan/Ansicht abgeleitet), S (geschätzt). */
@@ -481,6 +497,8 @@ export interface PlanEinheit {
   wohnungstyp?: number | null;
   dauer_min?: number | null;
   pruefpunkte?: PlanPruefpunkt[];
+  /** Seit 1.8.0: Lage der Einheit, ein Eintrag je Plan (z. B. EG und Galerie). */
+  plaene?: PlanMarke[];
 }
 
 export interface Projekt {

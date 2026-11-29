@@ -235,7 +235,7 @@ export function ereignisseAnmelden(): void {
 }
 
 /** Ab dieser Version liest die App Felder der Projektdatei, die ältere Versionen übergangen haben. */
-const LESEN_SEIT = [1, 7, 0];
+const LESEN_SEIT = [1, 8, 0];
 
 /** true, wenn die Projektdatei mit einer älteren App-Version gelesen wurde, als LESEN_SEIT angibt. */
 export function neuLesenNoetig(gelesen_mit: string | undefined): boolean {
@@ -251,7 +251,7 @@ export async function projektOeffnen(projekt_id: string, navigieren = true): Pro
   const p = S.projekte.find((x) => x.projekt_id === projekt_id);
   if (!p) return;
   // Bis 1.4 gelesene Projektdateien kannten heizlast_w und pruefpunkte nicht, bis 1.5 keine Annahmen und keine
-  // Fenster laut Plan, bis 1.6 nicht projekt.erfassung: einmal mit dieser Version neu lesen und wie eine neuere Fassung einspielen
+  // Fenster laut Plan, bis 1.6 nicht projekt.erfassung, bis 1.7 keine Planumrisse: einmal mit dieser Version neu lesen und wie eine neuere Fassung einspielen
   // (Aufnahmen und Bestätigungen bleiben erhalten).
   if (neuLesenNoetig(p.gelesen_mit) && p.objekt_roh) {
     let neu: Projekt | null = null;

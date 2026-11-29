@@ -924,6 +924,115 @@ textarea.eingabe {
   max-width: none;
   height: auto;
 }
+/* Markierter Plan (1.8.0): eigene Gesten, Bild und Umrisse im selben Container */
+.plan-flaeche.markiert {
+  position: relative;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  background: #e9ece6;
+}
+.plan-ebene {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+}
+.plan-ebene img,
+.plan-ebene svg {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  pointer-events: none;
+}
+.plan-ebene svg {
+  overflow: visible;
+}
+.plan-haupt {
+  fill: rgba(220, 20, 20, 0.14);
+  stroke: #dc1414;
+  stroke-linejoin: round;
+}
+.plan-duenn {
+  fill: none;
+  stroke: #dc1414;
+  stroke-linejoin: round;
+}
+.plan-schild,
+.plan-nr {
+  position: absolute;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.plan-schild {
+  transform-origin: 50% 100%;
+  padding: 4px 12px;
+  border-radius: 6px;
+  background: #dc1414;
+  color: #fff;
+  font-weight: 800;
+  font-size: 20px;
+  line-height: 30px;
+}
+.plan-nr {
+  padding: 0 4px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.85);
+  color: #b01010;
+  font-weight: 800;
+  font-size: 15px;
+  line-height: 20px;
+}
+.plan-hinweis {
+  padding: 10px 14px;
+  background: #fde68a;
+  color: #3f2d00;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+.plan-viewer .viewer-leiste .plan-zu {
+  min-height: 60px;
+  background: var(--gruen);
+  border-color: var(--gruen);
+  color: #fff;
+}
+/* Einheitskarte mit Plan-Knopf */
+.karte.einheit {
+  display: flex;
+  align-items: center;
+  padding: 0;
+}
+.karte.einheit .karte-klick {
+  flex: 1;
+  min-width: 0;
+  padding: 12px 14px;
+}
+.karte-plan {
+  flex-shrink: 0;
+  min-width: 72px;
+  min-height: var(--tap);
+  margin-right: 12px;
+  border: 1px solid var(--gruen);
+  border-radius: var(--radius);
+  background: var(--flaeche);
+  color: var(--gruen);
+  font-weight: 800;
+}
+.hinweis.plaene-fehlen {
+  display: block;
+  width: 100%;
+  min-height: var(--tap);
+  text-align: left;
+  font-weight: 700;
+  background: #fde68a;
+  color: #3f2d00;
+}
 .plan-leer {
   max-width: 560px;
   margin: 40px auto;

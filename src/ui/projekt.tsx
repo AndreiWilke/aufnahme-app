@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useState } from 'preact/hooks';
 import type { EinheitAufnahme, PlanEinheit } from '../model';
 import { STATUS_TEXT } from '../model';
 import { fotosDerEinheit, gehe, projektSchliessen, projektScrollStelle, S } from '../store';
@@ -9,6 +9,9 @@ import { hzFortschritt } from '../projekt';
 import { annahmenFortschritt } from '../annahmen';
 import { Hinweis, Kopf } from './common';
 import { AbendExport } from './abendexport';
+import { planZeigen } from './plan';
+import { plaeneBekannt, plaeneFuer, plaeneLesen } from '../plaene';
+import { fehlendePlaene } from '../planansicht';
 
 export function fortschritt(a: EinheitAufnahme) {
   const vorhanden = a.raeume.filter((r) => r.zustand === 'vorhanden');
@@ -46,7 +49,8 @@ export function EinheitKarte(props: { pe: PlanEinheit; a: EinheitAufnahme }) {
   const unexp = hatUnexportierteAenderungen(a) || offenFotos > 0;
   const ersatz = a.aufgenommen_bezeichnung !== pe.bezeichnung;
   return (
-    <button class={`karte einheit status-${a.status} ${unexp ? 'unexportiert' : ''}`} onClick={() => einheitOeffnen(pe)}>
+    <div class={`karte einheit status-${a.status} ${unexp ? 'unexportiert' : ''}`}>
+      <button class="karte-klick" onClick={() => einheitOeffnen(pe)}>
       <div class="karte-kopf">
         <span class="karte-zeit">{pe.uhrzeit || '–'}</span>
         <span class="karte-titel">
@@ -78,6 +82,25 @@ export function EinheitKarte(props: { pe: PlanEinheit; a: EinheitAufnahme }) {
         a.letzter_export && <div class="karte-export ok">✓ exportiert {formatZeit(a.letzter_export)}</div>
       )}
       {(a.im_plan_entfallen || pe.hinweis) && <div class="karte-zeile hinweis-text">{pe.hinweis}</div>}
+      </button>
+      <button class="karte-plan" aria-label={`Plan ${pe.bezeichnung}`} onClick={() => planZeigen(pe.einheit_id)}>
+        Plan
+      </button>
+    </div>
+  );
+}
+
+/** Gelber Hinweis, wenn die Projektdatei auf Pläne verweist, die auf dem Gerät fehlen. */
+function PlaeneFehlen() {
+  useEffect(() => void plaeneLesen(), []);
+  const p = S.projekt!;
+  if (!plaeneBekannt()) return null;
+  const { geraet, projekt } = plaeneFuer(p.projekt_id);
+  const fehlen = fehlendePlaene(p, geraet, projekt);
+  if (fehlen.length === 0) return null;
+  return (
+    <button class="hinweis warn plaene-fehlen" onClick={() => gehe({ name: 'einstellungen' })}>
+      Pläne fehlen: {fehlen.join(', ')} → Einstellungen, Pläne laden
     </button>
   );
 }
@@ -123,6 +146,7 @@ export function ProjektSeite() {
             {p.warnungen!.length > 3 && ' …'}
           </Hinweis>
         )}
+        <PlaeneFehlen />
         {p.hinweis && <Hinweis>{p.hinweis}</Hinweis>}
         {tage.map(([tag, liste]) => {
           const fertig = liste.filter((e) => {

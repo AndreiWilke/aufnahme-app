@@ -67,6 +67,14 @@ export function platzFuerFoto(frei: number | null): PlatzUrteil {
   return { art: 'warnung', text: `Nur noch ${formatBytes(frei)} Speicher frei. Bitte bald exportieren und auf dem iPad Platz schaffen.` };
 }
 
+/** Darf ein Plan dieser Größe gespeichert werden? Der Platz für Fotos (FOTO_SPERRE) muss danach noch frei sein. */
+export function platzFuerPlan(frei: number | null, groesse: number): PlatzUrteil {
+  if (frei === null || frei - groesse >= FOTO_WARNUNG) return { art: 'ok' };
+  if (frei - groesse < FOTO_SPERRE)
+    return { art: 'sperre', text: `kein Platz: nur noch ${formatBytes(frei)} Speicher frei, der für Fotos gebraucht wird.` };
+  return { art: 'warnung', text: `Nur noch ${formatBytes(frei)} Speicher frei. Bitte bald exportieren und auf dem iPad Platz schaffen.` };
+}
+
 /** Texte für den gelben Balken auf Start- und Projektseite. */
 export function speicherWarnungen(s: SpeicherStand, homeBildschirm: boolean): string[] {
   const w: string[] = [];

@@ -121,6 +121,10 @@ oder Prüfpunkt ohne Annahme).
 | ändern | `geaendert` | Eingaben wie bisher; die Zahl ist mit der Annahme vorbefüllt (`geschätzt`), ein anderer Wert wird `gemessen` |
 | unklar | `unklar` | `erledigt = true`, Notiz optional; ein aus der Annahme übernommener Wert wird geleert |
 
+Seit 1.8.0 (Review Nr. 3): Wechsel von „ändern“ auf „unklar“ und das Zurücknehmen der Prüfung leeren auch eine
+unverändert vorbefüllte Zahl (Prüfpunkt, lichte Höhe). Abweichende Eingaben und gemessene Werte bleiben. Bei
+„beheizt“ setzt das Zurücknehmen `beheizt_vor_ort` immer auf `null`.
+
 `pruefpunkte.csv`, neue Spalten am Ende: `bestaetigung;annahme_text;annahme_wert;annahme_status` (Annahme aus der
 Projektdatei, zum Lesen ohne Projektdatei).
 

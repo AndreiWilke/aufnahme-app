@@ -8,6 +8,10 @@ import { formatBytes, formatZeit } from '../util';
 import { Hinweis, Kopf } from './common';
 import { DateiLaden } from './start';
 import { lasttestErzeugen, LASTTEST_ID } from '../lasttest';
+import { allePlaene, allePlaeneEntfernen, plaeneFuer, plaeneLesen } from '../plaene';
+import { fehlendePlaene } from '../planansicht';
+import { PLAN_GERAET } from '../db';
+import { PlaeneLaden, plaeneMeldung } from './plan';
 
 /** Updates nur auf Knopfdruck, nie solange etwas ungespeichert ist. */
 function UpdateBlock() {
@@ -70,6 +74,63 @@ function UpdateBlock() {
   );
 }
 
+/** Grundrisse einmal für das Gerät laden. Sie hängen nicht am Projekt und stehen nicht im Export. */
+function PlaeneBlock(props: { nachher: () => void }) {
+  const [meldung, setMeldung] = useState<{ text: string; art: 'info' | 'warn' | 'fehler' } | null>(null);
+  useEffect(() => void plaeneLesen(), []);
+  const liste = allePlaene();
+  const p = S.projekt;
+  const { geraet, projekt } = plaeneFuer(p?.projekt_id ?? '');
+  const fehlen = p ? fehlendePlaene(p, geraet, projekt) : [];
+  return (
+    <div class="block">
+      <h3>Pläne</h3>
+      <div class="feld-hinweis">
+        Grundrisse als Bilder (JPG oder PNG), mehrere auf einmal wählbar. Sie gelten für alle Projekte und bleiben auf diesem Gerät, auch wenn
+        ein Projekt gelöscht oder neu geladen wird. Gleicher Dateiname ersetzt.
+      </div>
+      {fehlen.length > 0 && <Hinweis art="warn">Für dieses Projekt fehlen: {fehlen.join(', ')}</Hinweis>}
+      <PlaeneLaden
+        klasse="knopf gross primaer"
+        text="Pläne laden"
+        onFertig={(e) => {
+          setMeldung({ text: plaeneMeldung(e), art: e.fehler.length ? 'fehler' : e.warnung ? 'warn' : 'info' });
+          props.nachher();
+        }}
+      />
+      {meldung && <Hinweis art={meldung.art}>{meldung.text}</Hinweis>}
+      {liste.length > 0 && (
+        <>
+          <div class="tabelle">
+            {liste.map((x) => (
+              <div key={x.plan_id} class="tabellenzeile">
+                <span>{x.name}</span>
+                <span>{formatBytes(x.groesse)}</span>
+                <span>{x.projekt_id === PLAN_GERAET ? '' : `nur ${x.projekt_id}`}</span>
+              </div>
+            ))}
+          </div>
+          <button
+            class="knopf gefahr"
+            onClick={async () => {
+              if (!confirm(`Alle ${liste.length} Pläne von diesem Gerät löschen? Aufnahmen und Fotos bleiben.`)) return;
+              try {
+                await allePlaeneEntfernen();
+                setMeldung({ text: 'Alle Pläne gelöscht.', art: 'info' });
+              } catch (e) {
+                setMeldung({ text: `Nicht gelöscht: ${(e as Error).message}`, art: 'fehler' });
+              }
+              props.nachher();
+            }}
+          >
+            Alle Pläne löschen
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
 export function EinstellungenSeite() {
   const [speicher, setSpeicher] = useState<{ belegt: number | null; gesamt: number | null } | null>(null);
   const [meldung, setMeldung] = useState<{ text: string; fehler: boolean } | null>(null);
@@ -122,6 +183,8 @@ export function EinstellungenSeite() {
             das Risiko gering. Die Sicherung ist trotzdem immer der Export.
           </Hinweis>
         </div>
+
+        <PlaeneBlock nachher={() => void messen()} />
 
         {p && (
           <div class="block">

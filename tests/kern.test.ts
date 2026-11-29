@@ -19,7 +19,7 @@ describe('Projektdatei', () => {
     expect(p.projekt_id).toBe('beispiel');
     expect(p.einheiten.find((e) => e.einheit_id === 'EH013')!.raeume).toHaveLength(6);
     expect(p.einheiten.find((e) => e.einheit_id === 'HZ')!.art).toBe('heizzentrale');
-    expect(p.einheiten.find((e) => e.einheit_id === 'EH013')!.ersatz[0]).toEqual({ eh: 14, bezeichnung: 'Whg. 214', geschoss: '2. OG' });
+    expect(p.einheiten.find((e) => e.einheit_id === 'EH013')!.ersatz[0]).toMatchObject({ eh: 14, bezeichnung: 'Whg. 214', geschoss: '2. OG' });
     expect(p.warnungen).toEqual([]);
   });
 

@@ -24,11 +24,16 @@ interface AufnahmeDB extends DBSchema {
 /** Grundriss als Bild, nur lokal auf dem Gerät (nicht im Export). */
 export interface PlanBild {
   plan_id: string;
+  /** Projekt (bis 1.7) oder PLAN_GERAET: gilt für alle Projekte (seit 1.8.0). */
   projekt_id: string;
+  /** Gerätepläne: Dateiname mit Endung. Pläne bis 1.7: Dateiname ohne Endung. */
   name: string;
   blob: Blob;
 }
-export type PlanMeta = Pick<PlanBild, 'plan_id' | 'name'>;
+export type PlanMeta = Pick<PlanBild, 'plan_id' | 'projekt_id' | 'name'> & { groesse: number };
+
+/** Kennung der Gerätepläne im Index „projekt“. Als projekt.id nicht zulässig, deshalb nie mit einem Projekt verwechselbar. */
+export const PLAN_GERAET = '*';
 
 type Verbindung = IDBPDatabase<AufnahmeDB>;
 type Speicher = StoreNames<AufnahmeDB>;
@@ -265,10 +270,10 @@ export function exportMarkieren(liefern: () => { aufnahmen: EinheitAufnahme[]; m
 
 export function projektLoeschen(projekt_id: string): Promise<void> {
   return schreiben(
-    ['projekte', 'einheiten', 'fotometa', 'fotoblob', 'plaene'],
+    // Pläne bleiben auf dem Gerät (seit 1.8.0).
+    ['projekte', 'einheiten', 'fotometa', 'fotoblob'],
     async (tx) => {
       await tx.objectStore('projekte').delete(projekt_id);
-      for (const k of await tx.objectStore('plaene').index('projekt').getAllKeys(projekt_id)) await tx.objectStore('plaene').delete(k);
       const eKeys = await tx.objectStore('einheiten').index('projekt').getAllKeys(projekt_id);
       for (const k of eKeys) await tx.objectStore('einheiten').delete(k);
       const fotoIds = await tx.objectStore('fotometa').index('projekt').getAllKeys(projekt_id);
@@ -298,9 +303,20 @@ export function einstellungSchreibenAktuell(key: string, wert: () => unknown): P
 
 // ---------------- Pläne (Grundrisse als Bilder) ----------------
 
+const planMeta = (p: PlanBild): PlanMeta => ({ plan_id: p.plan_id, projekt_id: p.projekt_id, name: p.name, groesse: p.blob?.size ?? 0 });
+
+/** Alle Pläne auf dem Gerät (Gerätepläne und Pläne aller Projekte bis 1.7). */
+export async function allePlaeneListen(): Promise<PlanMeta[]> {
+  return (await lesen((d) => d.getAll('plaene'))).map(planMeta);
+}
+
+export function allePlaeneLoeschen(): Promise<void> {
+  return schreiben(['plaene'], (tx) => tx.objectStore('plaene').clear());
+}
+
 export async function plaeneListen(projekt_id: string): Promise<PlanMeta[]> {
   const alle = await lesen((d) => d.getAllFromIndex('plaene', 'projekt', projekt_id));
-  return alle.map((p) => ({ plan_id: p.plan_id, name: p.name })).sort((a, b) => a.name.localeCompare(b.name, 'de', { numeric: true }));
+  return alle.map(planMeta).sort((a, b) => a.name.localeCompare(b.name, 'de', { numeric: true }));
 }
 
 export function planLaden(plan_id: string): Promise<PlanBild | undefined> {

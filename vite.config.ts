@@ -43,7 +43,11 @@ function serviceWorker(): Plugin {
   };
 }
 
+/** Einzige Quelle der Versionsnummer ist package.json. Gilt für Build, Entwicklung und Tests. */
+const { version } = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf-8')) as { version: string };
+
 export default defineConfig({
+  define: { __APP_VERSION__: JSON.stringify(version) },
   base: './',
   plugins: [serviceWorker()],
   build: { target: 'safari15', sourcemap: false },

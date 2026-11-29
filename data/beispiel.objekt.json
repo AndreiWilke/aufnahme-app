@@ -53,9 +53,13 @@
     {
       "id": "EH001", "eh": 1, "eh_zusatz": [], "art": "Gewerbe", "bezeichnung": "Laden 1 (Bäckerei)",
       "geschoss": "EG", "wohnungstyp": null, "ersatz": [], "termin": "2026-12-04T10:00", "dauer_min": 20,
+      "plaene": [
+        { "datei": "Beispiel-EG.png", "umriss": [[0.1,0.2],[0.45,0.2],[0.45,0.7],[0.1,0.7]] },
+        { "datei": "Beispiel-Galerie.png", "umriss": [[0.1,0.2],[0.3,0.2],[0.3,0.5],[0.1,0.5]] }
+      ],
       "raeume": [
-        { "id": "EH001-R01", "nr": "01", "name": "Verkauf", "nutzung": "verkauf", "flaeche_plan_m2": 48.2, "soll_temp_c": 20, "quelle": "Beispielplan" },
-        { "id": "EH001-R02", "nr": "02", "name": "Lager", "nutzung": "lager", "flaeche_plan_m2": 12.5, "soll_temp_c": 15, "quelle": "Beispielplan" },
+        { "id": "EH001-R01", "nr": "01", "name": "Verkauf", "nutzung": "verkauf", "flaeche_plan_m2": 48.2, "soll_temp_c": 20, "quelle": "Beispielplan", "plan": { "datei": "Beispiel-EG.png", "umriss": [[0.1,0.2],[0.45,0.2],[0.45,0.5],[0.1,0.5]] } },
+        { "id": "EH001-R02", "nr": "02", "name": "Lager", "nutzung": "lager", "flaeche_plan_m2": 12.5, "soll_temp_c": 15, "quelle": "Beispielplan", "plan": { "datei": "Beispiel-EG.png", "umriss": [[0.1,0.5],[0.3,0.5],[0.3,0.7],[0.1,0.7]] } },
         { "id": "EH001-R03", "nr": "03", "name": "WC", "nutzung": "wc", "flaeche_plan_m2": null, "soll_temp_c": 20, "quelle": "Beispielplan, Fläche nicht lesbar" }
       ]
     },
@@ -72,8 +76,9 @@
     {
       "id": "EH013", "eh": 13, "eh_zusatz": [], "art": "Wohnung", "bezeichnung": "Whg. 213",
       "geschoss": "2. OG", "wohnungstyp": 1, "termin": "2026-12-05T10:00", "dauer_min": 15,
+      "plaene": [ { "datei": "Beispiel-2. OG.png", "umriss": [[0.12,0.3],[0.42,0.18],[0.54,0.62],[0.24,0.74]] } ],
       "ersatz": [
-        { "eh": 14, "bezeichnung": "Whg. 214", "geschoss": "2. OG" },
+        { "eh": 14, "bezeichnung": "Whg. 214", "geschoss": "2. OG", "plan": { "datei": "Beispiel-2. OG.png", "umriss": [[0.42,0.18],[0.72,0.06],[0.84,0.5],[0.54,0.62]] } },
         { "eh": 23, "bezeichnung": "Whg. 313", "geschoss": "3. OG" }
       ],
       "hinweis": "Räume gelten auch für die Ersatzwohnungen (gleich oder gespiegelt). Balkon nicht aufgenommen.",
@@ -82,8 +87,10 @@
           "annahme": { "text": "Bestand 1975, 2-fach, nicht erneuert", "wert": 2.7, "einheit": "W/(m²K)", "status": "S", "quelle": "Beispielkatalog" } }
       ],
       "raeume": [
-        { "id": "EH013-R01", "nr": "01", "name": "Diele", "nutzung": "diele", "flaeche_plan_m2": 7.9, "soll_temp_c": 20, "quelle": "Beispielplan", "heizlast_w": -42 },
-        { "id": "EH013-R02", "nr": "02", "name": "Küche", "nutzung": "kueche", "flaeche_plan_m2": 9.6, "soll_temp_c": 20, "quelle": "Beispielplan", "heizlast_w": 512,
+        { "id": "EH013-R01", "nr": "01", "name": "Diele", "nutzung": "diele", "flaeche_plan_m2": 7.9, "soll_temp_c": 20, "quelle": "Beispielplan",
+          "plan": { "datei": "Beispiel-2. OG.png", "umriss": [[0.24,0.252],[0.3,0.228],[0.42,0.668],[0.36,0.692]] }, "heizlast_w": -42 },
+        { "id": "EH013-R02", "nr": "02", "name": "Küche", "nutzung": "kueche", "flaeche_plan_m2": 9.6, "soll_temp_c": 20, "quelle": "Beispielplan",
+          "plan": { "datei": "Beispiel-2. OG.png", "umriss": [[0.12,0.3],[0.24,0.252],[0.276,0.384],[0.156,0.432]] }, "heizlast_w": 512,
           "annahmen": {
             "lichte_hoehe_m": { "wert": 2.6, "status": "S", "quelle": "Beispielansicht" },
             "beheizt": { "wert": true, "status": "A", "quelle": "Beispielmodell" }
@@ -93,7 +100,8 @@
               "breite_m": 1.07, "hoehe_m": 1.75, "anzahl": 1, "breite_status": "A", "hoehe_status": "A",
               "quelle": "Beispielplan (Breite), Beispielansicht (Höhe)", "verglasung": "2-fach", "erneuert": "nein", "baujahr": 1975, "bestand_status": "S" }
           ] },
-        { "id": "EH013-R03", "nr": "03", "name": "Wohnraum", "nutzung": "wohnen", "flaeche_plan_m2": 31.4, "soll_temp_c": 20, "quelle": "Beispielplan", "heizlast_w": 1209,
+        { "id": "EH013-R03", "nr": "03", "name": "Wohnraum", "nutzung": "wohnen", "flaeche_plan_m2": 31.4, "soll_temp_c": 20, "quelle": "Beispielplan",
+          "plan": { "datei": "Beispiel-2. OG.png", "umriss": [[0.156,0.432],[0.276,0.384],[0.36,0.692],[0.24,0.74]] }, "heizlast_w": 1209,
           "annahmen": {
             "lichte_hoehe_m": { "wert": 2.6, "status": "S", "quelle": "Beispielansicht" },
             "beheizt": { "wert": true, "status": "A", "quelle": "Beispielmodell" }
@@ -106,9 +114,12 @@
               "breite_m": 0.9, "hoehe_m": 2.1, "anzahl": 1, "breite_status": "A", "hoehe_status": "S",
               "quelle": "Beispielplan", "verglasung": "2-fach", "erneuert": "nein", "baujahr": 1975, "bestand_status": "S" }
           ] },
-        { "id": "EH013-R04", "nr": "04", "name": "Schlafen", "nutzung": "schlafen", "flaeche_plan_m2": 14.2, "soll_temp_c": 20, "quelle": "Beispielplan" },
-        { "id": "EH013-R05", "nr": "05", "name": "Kind", "nutzung": "kind", "flaeche_plan_m2": 11.8, "soll_temp_c": 20, "quelle": "Beispielplan" },
-        { "id": "EH013-R06", "nr": "06", "name": "Bad", "nutzung": "bad", "flaeche_plan_m2": 6.1, "soll_temp_c": 24, "quelle": "Beispielplan" }
+        { "id": "EH013-R04", "nr": "04", "name": "Schlafen", "nutzung": "schlafen", "flaeche_plan_m2": 14.2, "soll_temp_c": 20, "quelle": "Beispielplan",
+          "plan": { "datei": "Beispiel-2. OG.png", "umriss": [[0.3,0.228],[0.42,0.18],[0.468,0.356],[0.348,0.404]] } },
+        { "id": "EH013-R05", "nr": "05", "name": "Kind", "nutzung": "kind", "flaeche_plan_m2": 11.8, "soll_temp_c": 20, "quelle": "Beispielplan",
+          "plan": { "datei": "Beispiel-2. OG.png", "umriss": [[0.348,0.404],[0.468,0.356],[0.504,0.488],[0.384,0.536]] } },
+        { "id": "EH013-R06", "nr": "06", "name": "Bad", "nutzung": "bad", "flaeche_plan_m2": 6.1, "soll_temp_c": 24, "quelle": "Beispielplan",
+          "plan": { "datei": "Beispiel-2. OG.png", "umriss": [[0.384,0.536],[0.504,0.488],[0.54,0.62],[0.42,0.668]] } }
       ]
     },
     {

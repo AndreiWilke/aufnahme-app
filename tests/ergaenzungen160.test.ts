@@ -370,7 +370,8 @@ describe('Projekt aus 1.5 öffnen', () => {
     expect(neuLesenNoetig(undefined)).toBe(true);
     expect(neuLesenNoetig('1.5.0')).toBe(true);
     expect(neuLesenNoetig('1.6.0')).toBe(true); // projekt.erfassung seit 1.7.0
-    expect(neuLesenNoetig('1.7.0')).toBe(false);
+    expect(neuLesenNoetig('1.7.1')).toBe(true); // Planumrisse seit 1.8.0
+    expect(neuLesenNoetig('1.8.0')).toBe(false);
     expect(neuLesenNoetig('1.10.0')).toBe(false);
     expect(neuLesenNoetig('2.0.0')).toBe(false);
   });

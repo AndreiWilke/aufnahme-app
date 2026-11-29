@@ -72,7 +72,13 @@ Format siehe [`docs/projektdatei.md`](docs/projektdatei.md). Beispiel: [`data/be
 Beschreibung der ZIP-Inhalte und Abweichungen vom Schema in [`docs/export.md`](docs/export.md).
 
 ## Pläne (Grundrisse)
-In jeder Einheit und in jedem Raum öffnet der Knopf „Plan“ die Plan-Ansicht. Über „+ Plan laden“ werden Grundrisse als
-Bilder (JPG/PNG) aus OneDrive gewählt; sie bleiben nur auf dem Gerät und stehen nicht im Export. Heißt ein Bild wie das
-Geschoss der Einheit (z. B. `2. OG.jpg`), wird es automatisch gewählt. Plan, Zoom und Ausschnitt merkt sich die App je
-Einheit. Echte Pläne gehören nicht ins Repository.
+Einstellungen → „Pläne laden“: Grundrisse als Bilder (JPG/PNG) aus OneDrive wählen, mehrere auf einmal. Sie gelten für
+alle Projekte, bleiben nur auf dem Gerät (auch wenn ein Projekt gelöscht wird) und stehen nicht im Export.
+
+Seit 1.8.0 öffnet „Plan“ (Projektseite, Einheit, Raum) sofort den richtigen Grundriss, gezoomt auf Einheit oder Raum, rot
+umrandet und beschriftet. Die Umrisse stehen in der Projektdatei ([`docs/projektdatei.md`](docs/projektdatei.md)). Fehlen
+Pläne auf dem Gerät, steht das gelb auf der Projektseite. Ohne Koordinaten wählt man den Plan selbst: Heißt ein Bild wie
+das Geschoss der Einheit (z. B. `2. OG.jpg`), wird es vorgeschlagen; Plan, Zoom und Ausschnitt merkt sich die App je
+Einheit. Echte Pläne gehören nicht ins Repository; erfundene Beispielpläne liegen in `tests/fixtures/`.
+
+Die Versionsnummer steht nur in `package.json` (Anzeige und `app_version` im Export kommen von dort).

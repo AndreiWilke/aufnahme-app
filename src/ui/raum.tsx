@@ -480,7 +480,7 @@ export function RaumSeite(props: { eid: string; rid: string }) {
         titel={`${r.nr} ${r.name}`}
         unter={`${pe?.bezeichnung ?? a.einheit_id}${a.aufgenommen_bezeichnung !== pe?.bezeichnung ? ' → ' + a.aufgenommen_bezeichnung : ''} · ${nutzungText(r.nutzung)} · ${sollText(r.soll_temp_c)}`}
         zurueck={() => gehe({ name: 'einheit', eid: a.einheit_id })}
-        rechts={<PlanKnopf eid={a.einheit_id} />}
+        rechts={<PlanKnopf eid={a.einheit_id} rid={r.raum_id} />}
       />
       <main class="inhalt mit-fussleiste">
         <div class="raum-plan">

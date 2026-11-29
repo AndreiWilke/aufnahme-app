@@ -67,6 +67,28 @@ dem iPad über „Projektdatei (JSON) laden“ aus OneDrive geöffnet.
 | `raeume[].annahmen` (seit 1.6.0) | `{ lichte_hoehe_m: { wert, status, quelle }, beheizt: { wert: true \| false, status, quelle } }`, beide optional | im Raum oben je eine Zeile mit passt / ändern / unklar und der Knopf „Raum wie angenommen“. Seit 1.7.0 ohne Annahme keine Abfrage |
 | `raeume[].fenster_plan[]` (seit 1.6.0) | `{ id, typ: "fenster" \| "fenstertuer" \| "ladenfront", bezeichnung, orientierung, breite_m, hoehe_m, anzahl, breite_status, hoehe_status, quelle, verglasung, erneuert: "ja" \| "nein" \| "unklar", baujahr, bestand_status }`, `id` im Projekt eindeutig | im Abschnitt Fenster zuerst die Liste „Laut Plan“ (Bezeichnung, Orientierung, „1,59 × 1,75 m“, Bestand, Status klein) mit passt / ändern / nicht vorhanden / unklar. „ändern“ legt einen vorbefüllten Fenster-Datensatz an |
 | `einheiten[].pruefpunkte[]` (seit 1.5.0) | `{ id, ort, text, typ: "text" \| "zahl", einheit: "m" \| null, wirkung, quelle }`, `id` im Projekt eindeutig, nur `A-Z a-z 0-9 -` | einklappbare Liste „Prüfpunkte 2/4“ unter dem Hinweis der Einheit (auch Heizzentrale). Antwort ja/nein/unklar, bei `typ = "zahl"` Wert mit Einheit und gemessen/geschätzt, Notiz, Fotos, „erledigt“ (mit Annahme kein Haken, seit 1.7.0). `quelle` nur intern |
+| `einheiten[].plaene[]` (seit 1.8.0) | `{ datei, umriss }`, ein Eintrag je Plan | „Plan“ in der Einheit und auf der Projektseite: erster Plan, gezoomt, rot umrandet; mehrere Pläne als Umschalter |
+| `einheiten[].ersatz[].plan` (seit 1.8.0) | `{ datei, umriss }` | Lage der Ersatzwohnung, wenn sie als aufgenommen gewählt ist |
+| `raeume[].plan` (seit 1.8.0) | `{ datei, umriss }` | „Plan“ im Raum: gezoomt auf den Raum; in der Einheit dünn mit Raum-Nr. |
+
+## Pläne und Umrisse (seit 1.8.0)
+```json
+"plaene": [ { "datei": "EG.jpg", "umriss": [[0.12,0.61],[0.21,0.55],[0.27,0.66],[0.17,0.72]] },
+            { "datei": "Galerie.jpg", "umriss": [[0.1,0.2],[0.3,0.2],[0.3,0.5]] } ],
+"ersatz": [ { "eh": 22, "bezeichnung": "Whg. 304", "geschoss": "3. OG",
+              "plan": { "datei": "3. OG.jpg", "umriss": [[0.4,0.1],[0.6,0.1],[0.6,0.3]] } } ],
+"raeume": [ { "id": "EH049-R01", "nr": "01", "name": "Laden", "nutzung": "verkauf",
+              "plan": { "datei": "EG.jpg", "umriss": [[0.12,0.61],[0.21,0.55],[0.2,0.64]] } } ]
+```
+- Koordinaten sind relativ zur Bildgröße: x = Pixel / Bildbreite, y = Pixel / Bildhöhe, Werte 0 bis 1, Ursprung oben
+  links. Ein Umriss ist ein Polygon mit 3 bis 12 Punkten (auch schräg), der letzte Punkt muss den ersten nicht wiederholen.
+- `datei` ist der Dateiname des Plans. Er muss zum Namen der geladenen Datei passen; Groß/Klein und `.jpg`/`.jpeg` sind
+  egal. Die Bilder werden einmal je Gerät geladen (Einstellungen → Pläne laden), nicht mit der Projektdatei.
+- Alle Felder sind optional. Ohne Koordinaten gilt die Plan-Ansicht bis 1.7 (Plan selbst wählen). Raum ohne Umriss:
+  die Einheit mit Hinweis „Raum im Plan nicht markiert“. Einheit ohne `plaene`, aber mit Raumumrissen: der Plan der Räume.
+- Ist eine Ersatzwohnung ohne `plan` gewählt, gilt die Plan-Ansicht bis 1.7, der Umriss der vorgesehenen Wohnung wird
+  nicht gezeigt.
+- Nicht im Export.
 
 ## Ersatzwohnung
 Bei Wohnungen gilt die Raumliste auch für die Ersatzwohnungen. Wird in der Einheit eine Ersatzwohnung gewählt,
@@ -80,7 +102,8 @@ bleibt die Raumliste gleich. Es ändern sich nur `aufgenommen_eh` und `aufgenomm
 - **Warnungen** (Datei wird geladen, Meldung nach dem Laden und in der Einheitenliste): unbekannte
   `schema_version`, unbekannte `art`, Einheit ohne Termin, Raum ohne Nutzung oder mit einer Nutzung, die nicht in
   `nutzungsarten` steht, Räume in der Heizzentrale, Prüfpunkt ohne `id` oder mit doppelter `id` (wird übergangen),
-  Prüfpunkt mit unbekanntem `typ` (gilt als `text`).
+  Prüfpunkt mit unbekanntem `typ` (gilt als `text`), Plan ohne `datei` (wird übergangen), Umriss mit Werten außerhalb
+  0 bis 1 oder weniger als 3 Punkten (Umriss wird ignoriert), Umriss mit mehr als 12 Punkten (wird gezeigt).
 
 ## Toleranz
 Ältere Schreibweisen aus Version 1.0 werden weiter gelesen (`projekt_id`, `projekt_name`, `einheit_id`, `raum_id`,
@@ -107,9 +130,9 @@ Einstellungen → „Neuere Projektdatei einspielen“. Zuordnung über Einheit-
 - entfallene Räume oder Einheiten **mit** Aufnahmen bleiben erhalten und werden als „nicht mehr im Plan“ markiert,
   entfallene ohne Aufnahmen werden entfernt.
 
-Ein Projekt, das mit einer älteren Version geladen wurde (bis 1.6), liest die App beim ersten Öffnen mit 1.7.0 einmal
+Ein Projekt, das mit einer älteren Version geladen wurde (bis 1.7), liest die App beim ersten Öffnen mit 1.8.0 einmal
 neu aus der gespeicherten Projektdatei ein (wie „Neuere Fassung einspielen“). Damit erscheinen Prüfpunkte, Heizlast,
-Annahmen und Fenster laut Plan, die Aufnahmen bleiben erhalten.
+Annahmen, Fenster laut Plan und Planumrisse, die Aufnahmen bleiben erhalten.
 
 ## Automatische Prüfung
 `npm test` prüft die Beispieldatei und zusätzlich jede lokal vorhandene `data/*.objekt.json` (Raum-IDs und
