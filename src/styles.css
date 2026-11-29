@@ -931,10 +931,6 @@ textarea.eingabe {
   color: var(--text2);
 }
 
-#fenster {
-  scroll-margin-top: 96px;
-}
-
 .feld-titel.klein {
   font-size: 14px;
   font-weight: 600;
@@ -1180,4 +1176,71 @@ textarea.eingabe {
 .annahmen-zaehler {
   margin: 0 0 8px;
   font-weight: 600;
+}
+
+/* ---------- 1.7.0: Fußleiste, Klappköpfe, Noch offen ---------- */
+.fussleiste {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 9;
+  display: flex;
+  gap: 10px;
+  padding: 10px max(14px, env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+  background: rgba(251, 250, 246, 0.96);
+  border-top: 1px solid var(--rand);
+}
+.fussleiste .knopf {
+  flex: 1;
+  min-height: 64px;
+}
+.inhalt.mit-fussleiste {
+  padding-bottom: calc(120px + env(safe-area-inset-bottom));
+}
+.klapp-kopf {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  width: 100%;
+  min-height: var(--tap);
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  font: inherit;
+  font-weight: 800;
+  color: inherit;
+}
+.offen-zeile {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: var(--tap);
+  padding: 8px 12px;
+  border: 1px solid var(--rand);
+  border-radius: var(--radius);
+  background: var(--flaeche2);
+  text-align: left;
+}
+.offen-text {
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.offen-liste {
+  border-color: var(--gelb);
+}
+.knopf.klein.pp-mehr {
+  align-self: flex-start;
+  min-height: 48px;
+}
+.sprungziel,
+#abschluss {
+  scroll-margin-top: 110px;
 }

@@ -1,12 +1,14 @@
+import { useState } from 'preact/hooks';
 import type { EinheitAufnahme, HzAbgang, HzPunkt, HzPunktDef } from '../model';
-import { HZ_PUNKTE, STATUS_TEXT, type EinheitStatus } from '../model';
+import { ANTWORTEN, HZ_PUNKTE, STATUS_TEXT, type EinheitStatus } from '../model';
 import { aendern, fotosEntfernen, fotosVon, gehe, planEinheit, S } from '../store';
-import { fotoPraefix } from '../fotos';
+import { fotoPraefix, type HzFotoRolle } from '../fotos';
 import { uuid } from '../util';
-import { Feld, FotoLeiste, Hinweis, JaNein, Kopf, MessFeld, Tasten, TextFeld } from './common';
+import { Feld, FotoLeiste, Hinweis, Kopf, MessFeld, Tasten, TextFeld } from './common';
 import { statusSetzen } from './einheit';
-import { neueHeizzentrale } from '../projekt';
-import { PruefpunkteListe } from './pruefpunkte';
+import { hzErfasst, hzFortschritt, neueHeizzentrale } from '../projekt';
+import { PruefpunkteListe, type PpZiel } from './pruefpunkte';
+import { Abschluss } from './abschluss';
 
 function PunktBlock(props: { a: EinheitAufnahme; def: HzPunktDef; p: HzPunkt }) {
   const { a, def, p } = props;
@@ -17,38 +19,34 @@ function PunktBlock(props: { a: EinheitAufnahme; def: HzPunktDef; p: HzPunkt }) 
       x.geaendert_am = jetzt;
       au.heizzentrale!.geaendert_am = jetzt;
     });
+  const da = hzErfasst(p);
   return (
-    <div class={`block ${p.geaendert_am ? 'erfasst' : ''}`}>
+    <div id={`hz-${def.punkt_id}`} class={`block sprungziel ${da ? 'erfasst' : ''}`}>
       <h3>
-        {p.geaendert_am ? '✓ ' : ''}
+        {da ? '✓ ' : ''}
         {def.bezeichnung}
       </h3>
       {def.hinweis && <div class="feld-hinweis">{def.hinweis}</div>}
-      {def.janein && (
-        <Feld titel="vorhanden">
-          <JaNein wert={p.vorhanden} onWahl={(w) => set((x) => (x.vorhanden = w))} />
-        </Feld>
+      {def.auswahl && (
+        <Tasten
+          werte={Object.keys(def.auswahl)}
+          wert={p.text || null}
+          text={(w) => def.auswahl![w]}
+          onWahl={(w) => set((x) => (x.text = w ?? ''))}
+        />
       )}
-      {def.text && (
-        <Feld titel={def.text}>
-          {def.textVorschlaege && (
-            <Tasten klein werte={def.textVorschlaege} wert={def.textVorschlaege.includes(p.text) ? p.text : null} onWahl={(w) => set((x) => (x.text = w ?? ''))} />
-          )}
-          <TextFeld wert={p.text} onAendern={(s) => set((x) => (x.text = s))} />
-        </Feld>
-      )}
-      {def.zahl && (
-        <Feld titel={def.zahl}>
-          <MessFeld
-            wert={{ wert: p.wert, status: p.status }}
-            onAendern={(m) =>
-              set((x) => {
-                x.wert = m.wert;
-                x.status = m.status;
-              })
-            }
-          />
-        </Feld>
+      {def.einheit && (
+        <MessFeld
+          ganzzahl={false}
+          einheit={def.einheit}
+          wert={{ wert: p.wert, status: p.status }}
+          onAendern={(m) =>
+            set((x) => {
+              x.wert = m.wert;
+              x.status = m.status;
+            })
+          }
+        />
       )}
       <FotoLeiste
         titel="Foto"
@@ -66,14 +64,11 @@ function PunktBlock(props: { a: EinheitAufnahme; def: HzPunktDef; p: HzPunkt }) 
           },
         }}
       />
-      <Feld titel="Notiz">
-        <TextFeld wert={p.notiz} onAendern={(s) => set((x) => (x.notiz = s))} />
-      </Feld>
     </div>
   );
 }
 
-function AbgangBlock(props: { a: EinheitAufnahme; g: HzAbgang }) {
+function HeizkreisBlock(props: { a: EinheitAufnahme; g: HzAbgang }) {
   const { a, g } = props;
   const set = (fn: (x: HzAbgang) => void) =>
     aendern(a.einheit_id, (au, jetzt) => {
@@ -82,28 +77,33 @@ function AbgangBlock(props: { a: EinheitAufnahme; g: HzAbgang }) {
       x.geaendert_am = jetzt;
       au.heizzentrale!.geaendert_am = jetzt;
     });
-  const ziel = (rolle: 'Abgang' | 'Pumpe' | 'Mischer') => ({
-    eid: a.einheit_id,
-    praefix: fotoPraefix(a, { art: 'hz_abgang', nr: g.nr, rolle }),
-    rolle: 'HZ' as const,
-    bezug_id: g.abgang_id,
-    eintragen: (au: EinheitAufnahme, name: string, jetzt: string) => {
-      const x = au.heizzentrale!.abgaenge.find((q) => q.abgang_id === g.abgang_id)!;
-      x.fotos.push(name);
-      x.geaendert_am = jetzt;
-      au.heizzentrale!.geaendert_am = jetzt;
-    },
-  });
   const fotos = fotosVon(a.einheit_id, g.abgang_id);
-  const nachTeil = (t: string) => fotos.filter((f) => new RegExp(`^HZ_Abgang${g.nr}${t}_\\d+\\.jpg$`).test(f.dateiname));
+  const leiste = (rolle: HzFotoRolle, titel: string) => (
+    <FotoLeiste
+      titel={titel}
+      fotos={fotos.filter((f) => new RegExp(`^HZ_Abgang${g.nr}${rolle === 'Abgang' ? '' : '_' + rolle}_\\d+\\.jpg$`).test(f.dateiname))}
+      ziel={{
+        eid: a.einheit_id,
+        praefix: fotoPraefix(a, { art: 'hz_abgang', nr: g.nr, rolle }),
+        rolle: 'HZ',
+        bezug_id: g.abgang_id,
+        eintragen: (au: EinheitAufnahme, name: string, jetzt: string) => {
+          const x = au.heizzentrale!.abgaenge.find((q) => q.abgang_id === g.abgang_id)!;
+          x.fotos.push(name);
+          x.geaendert_am = jetzt;
+          au.heizzentrale!.geaendert_am = jetzt;
+        },
+      }}
+    />
+  );
   return (
     <div class="block">
       <div class="block-kopf">
-        <h3>Abgang {g.nr}</h3>
+        <h3>Heizkreis {g.nr}</h3>
         <button
           class="knopf klein gefahr"
           onClick={async () => {
-            if (!confirm(`Abgang ${g.nr} mit ${fotos.length} Fotos löschen?`)) return;
+            if (!confirm(`Heizkreis ${g.nr} mit ${fotos.length} Fotos löschen?`)) return;
             await fotosEntfernen(a.einheit_id, fotos.map((f) => f.foto_id));
             aendern(a.einheit_id, (au, jetzt) => {
               au.heizzentrale!.abgaenge = au.heizzentrale!.abgaenge.filter((q) => q.abgang_id !== g.abgang_id);
@@ -114,21 +114,31 @@ function AbgangBlock(props: { a: EinheitAufnahme; g: HzAbgang }) {
           Entfernen
         </button>
       </div>
-      <Feld titel="Bezeichnung">
-        <TextFeld wert={g.bezeichnung} platzhalter="z. B. Heizkreis Nord, Lüftung" onAendern={(s) => set((x) => (x.bezeichnung = s))} />
+      <Feld titel="Bezeichnung / versorgt">
+        <TextFeld wert={g.bezeichnung} platzhalter="z. B. Heizkreis Nord, Gewerbe EG, Lüftung" onAendern={(s) => set((x) => (x.bezeichnung = s))} />
       </Feld>
-      <Feld titel="Pumpe">
-        <JaNein wert={g.pumpe} onWahl={(w) => set((x) => (x.pumpe = w))} />
+      {leiste('Abgang', 'Foto Heizkreis')}
+      {leiste('Pumpe', 'Foto Pumpen-Typenschild')}
+      <Feld titel="Pumpeneinstellung">
+        <TextFeld wert={g.pumpe_einstellung ?? ''} platzhalter="z. B. Δp-v 4,5 m" onAendern={(s) => set((x) => (x.pumpe_einstellung = s))} />
       </Feld>
-      <Feld titel="Mischer mit Stellantrieb">
-        <JaNein wert={g.mischer_stellantrieb} onWahl={(w) => set((x) => (x.mischer_stellantrieb = w))} />
+      <Feld titel="Mischer">
+        <Tasten werte={ANTWORTEN} wert={g.mischer ?? null} onWahl={(w) => set((x) => (x.mischer = w))} />
       </Feld>
-      <FotoLeiste titel="Foto Abgang" fotos={nachTeil('')} ziel={ziel('Abgang')} />
-      {g.pumpe && <FotoLeiste titel="Foto Pumpe (Typenschild)" fotos={nachTeil('_Pumpe')} ziel={ziel('Pumpe')} />}
-      {g.mischer_stellantrieb && <FotoLeiste titel="Foto Mischer/Stellantrieb" fotos={nachTeil('_Mischer')} ziel={ziel('Mischer')} />}
-      <Feld titel="Notiz">
-        <TextFeld wert={g.notiz} onAendern={(s) => set((x) => (x.notiz = s))} />
+      {leiste('Mischer', 'Foto Mischer')}
+      <Feld titel="Strangregulierventil vorhanden">
+        <Tasten werte={ANTWORTEN} wert={g.strangregulierventil ?? null} onWahl={(w) => set((x) => (x.strangregulierventil = w))} />
       </Feld>
+      {leiste('Strangregulierventil', 'Foto Strangregulierventil')}
+      <Feld titel="Differenzdruckregler vorhanden">
+        <Tasten werte={ANTWORTEN} wert={g.differenzdruckregler ?? null} onWahl={(w) => set((x) => (x.differenzdruckregler = w))} />
+      </Feld>
+      {leiste('Differenzdruckregler', 'Foto Differenzdruckregler')}
+      {g.notiz !== '' && (
+        <Feld titel="Notiz">
+          <TextFeld wert={g.notiz} onAendern={(s) => set((x) => (x.notiz = s))} />
+        </Feld>
+      )}
     </div>
   );
 }
@@ -138,20 +148,26 @@ const STATI: EinheitStatus[] = ['offen', 'in_arbeit', 'fertig', 'nicht_angetroff
 export function HzSeite(props: { eid: string }) {
   const a = S.aufnahmen.get(props.eid)!;
   const pe = planEinheit(props.eid);
+  const [ziel, setZiel] = useState<PpZiel | null>(null);
   if (!a.heizzentrale) {
     return (
       <main class="inhalt">
         <button class="knopf gross primaer" onClick={() => aendern(a.einheit_id, (au) => (au.heizzentrale = neueHeizzentrale()), { statusAutomatisch: false })}>
-          Checkliste Heizzentrale anlegen
+          Heizzentrale anlegen
         </button>
       </main>
     );
   }
   const hz = a.heizzentrale;
-  const erfasst = hz.punkte.filter((p) => p.geaendert_am).length;
+  const f = hzFortschritt(hz);
+  const punkte = (ids: string[]) =>
+    HZ_PUNKTE.filter((d) => ids.includes(d.punkt_id)).map((def) => {
+      const p = hz.punkte.find((x) => x.punkt_id === def.punkt_id);
+      return p ? <PunktBlock key={def.punkt_id} a={a} def={def} p={p} /> : null;
+    });
   return (
     <div>
-      <Kopf titel={pe?.bezeichnung ?? 'Heizzentrale'} unter={`${a.einheit_id} · Checkliste ${erfasst}/${hz.punkte.length}`} zurueck={() => gehe({ name: 'projekt' })} />
+      <Kopf titel={pe?.bezeichnung ?? 'Heizzentrale'} unter={`${a.einheit_id} · ${f.erfasst}/${f.gesamt} erfasst`} zurueck={() => gehe({ name: 'projekt' })} />
       <main class="inhalt">
         <Feld titel="Status">
           <Tasten werte={STATI} wert={a.status} text={(s) => STATUS_TEXT[s]} abwaehlbar={false} onWahl={(s) => s && statusSetzen(a.einheit_id, s)} />
@@ -162,15 +178,14 @@ export function HzSeite(props: { eid: string }) {
             {pe.hinweis}
           </div>
         )}
-        <PruefpunkteListe a={a} />
+        <PruefpunkteListe a={a} ziel={ziel} />
         <Hinweis>Keine Personen fotografieren.</Hinweis>
-        {HZ_PUNKTE.slice(0, 1).map((def) => {
-          const p = hz.punkte.find((x) => x.punkt_id === def.punkt_id);
-          return p ? <PunktBlock key={def.punkt_id} a={a} def={def} p={p} /> : null;
-        })}
-        <h2>Abgänge am Verteiler</h2>
+        {punkte(['system', 'fernwaerme', 'regelgeraet', 'vorlauf', 'ruecklauf', 'aussentemperatur'])}
+        <h2 id="hz-heizkreise" class="sprungziel">
+          Heizkreise
+        </h2>
         {hz.abgaenge.map((g) => (
-          <AbgangBlock key={g.abgang_id} a={a} g={g} />
+          <HeizkreisBlock key={g.abgang_id} a={a} g={g} />
         ))}
         <button
           class="knopf gross"
@@ -178,35 +193,38 @@ export function HzSeite(props: { eid: string }) {
             aendern(a.einheit_id, (au, jetzt) => {
               const h = au.heizzentrale!;
               const nr = h.abgaenge.reduce((m, x) => Math.max(m, x.nr), 0) + 1;
-              h.abgaenge.push({ abgang_id: uuid(), nr, bezeichnung: '', pumpe: null, mischer_stellantrieb: null, notiz: '', fotos: [], geaendert_am: jetzt });
+              h.abgaenge.push({
+                abgang_id: uuid(),
+                nr,
+                bezeichnung: '',
+                pumpe: null,
+                mischer_stellantrieb: null,
+                mischer: null,
+                pumpe_einstellung: '',
+                strangregulierventil: null,
+                differenzdruckregler: null,
+                notiz: '',
+                fotos: [],
+                geaendert_am: jetzt,
+              });
               h.geaendert_am = jetzt;
             })
           }
         >
-          + Abgang
+          + Heizkreis
         </button>
-        <h2>Checkliste</h2>
-        {HZ_PUNKTE.slice(1).map((def) => {
-          const p = hz.punkte.find((x) => x.punkt_id === def.punkt_id);
-          return p ? <PunktBlock key={def.punkt_id} a={a} def={def} p={p} /> : null;
-        })}
+        {punkte(['trinkwasser'])}
         <Feld titel="Notiz zur Heizzentrale">
           <TextFeld mehrzeilig wert={a.notiz} onAendern={(s) => aendern(a.einheit_id, (x) => (x.notiz = s))} />
         </Feld>
-        <div class="knopfreihe">
-          <button class="knopf" onClick={() => gehe({ name: 'export', eid: a.einheit_id })}>
-            Heizzentrale exportieren
-          </button>
-          <button
-            class="knopf primaer"
-            onClick={() => {
-              statusSetzen(a.einheit_id, 'fertig');
-              gehe({ name: 'projekt' });
-            }}
-          >
-            Heizzentrale fertig
-          </button>
-        </div>
+        <Abschluss
+          a={a}
+          was="Heizzentrale"
+          onSprung={(p) => {
+            if (p.art === 'pruefpunkt') setZiel({ id: p.id });
+            else if (p.art === 'hz') document.getElementById(`hz-${p.id}`)?.scrollIntoView({ block: 'start' });
+          }}
+        />
       </main>
     </div>
   );

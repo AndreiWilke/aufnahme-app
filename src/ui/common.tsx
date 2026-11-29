@@ -93,7 +93,7 @@ export function Kopf(props: { titel: string; unter?: string; zurueck?: () => voi
       {S.projekt && (
         <button
           class={`kopf-status ${fotos + einheiten > 0 ? 'warn' : 'ok'}`}
-          onClick={() => gehe({ name: 'projekt' })}
+          onClick={() => gehe({ name: 'projekt' }, true)}
           title="Export"
         >
           {fotos + einheiten === 0
@@ -345,6 +345,8 @@ export function WahlMess(props: {
   ganzzahl?: boolean;
   /** Beschriftung der Tasten, z. B. 2,55 statt 2.55 */
   text?: (n: number) => string;
+  /** Wert ist ein Vorschlag: Antippen bestätigt ihn als gemessen, statt ihn zu leeren. */
+  bestaetigen?: boolean;
 }) {
   const [offen, setOffen] = useState(false);
   const w = props.wert.wert;
@@ -358,7 +360,8 @@ export function WahlMess(props: {
             class={`taste ${!andere && w === b ? 'aktiv' : ''}`}
             onClick={() => {
               setOffen(false);
-              props.onAendern(mitStatus(w === b && !andere ? null : b, props.wert.status));
+              if (props.bestaetigen && w === b && !andere) props.onAendern({ wert: b, status: 'gemessen' });
+              else props.onAendern(mitStatus(w === b && !andere ? null : b, props.wert.status));
             }}
           >
             {props.text ? props.text(b) : b}

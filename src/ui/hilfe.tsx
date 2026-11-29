@@ -247,8 +247,8 @@ export function HilfeViewer() {
         >
           Nach dem Abnehmen des Kopfes sieht man von vorn auf das Ventil. Hat es eine Voreinstellung, sitzt um den Stift ein Ring mit Zahlen
           (je nach Hersteller 1 bis 6, 1 bis 7 und N, 1 bis 8 oder 1 bis 9). Die Zahl, die an der Markierung (Kerbe, Strich oder Punkt am
-          Ventil) steht, ist die Voreinstellung. „N“ heißt voll offen. Gibt es keinen Ring mit Zahlen, hat das Ventil keine Voreinstellung:
-          dann bei „Voreinstellung ablesbar“ nein wählen.
+          Ventil) steht, ist die Voreinstellung. „N“ heißt voll offen. Mit Ring: „Ventil voreinstellbar“
+          ja. Ohne Ring hat das Ventil keine Voreinstellung: nein.
         </Karte>
         <div class="hilfe-text hilfe-schluss">
           Bei Ventilheizkörpern (VK) sitzt das Ventil als Einsatz oben im Heizkörper unter dem Thermostatkopf; der Zahlenring ist dort

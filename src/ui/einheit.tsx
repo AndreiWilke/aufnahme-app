@@ -1,4 +1,4 @@
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import type { EinheitStatus, Raum } from '../model';
 import { STATUS_TEXT, ZUSTAND_TEXT } from '../model';
 import { aendern, fotosDerEinheit, gehe, planEinheit, S } from '../store';
@@ -6,7 +6,8 @@ import { Feld, Hinweis, JaNein, Kopf, Tasten, TextFeld, ZahlFeld } from './commo
 import { PlanKnopf } from './plan';
 import { fortschritt } from './projekt';
 import { raumAnnahmenOffen } from '../annahmen';
-import { PruefpunkteListe } from './pruefpunkte';
+import { PruefpunkteListe, type PpZiel } from './pruefpunkte';
+import { Abschluss, abschlussSprung } from './abschluss';
 
 export function nutzungText(schluessel: string): string {
   return S.projekt?.nutzungsarten.find((n) => n.schluessel === schluessel)?.bezeichnung ?? schluessel;
@@ -45,11 +46,6 @@ export function heizlastText(w: number | null | undefined): string {
 export function heizlastSumme(raeume: Raum[]): number | null {
   const werte = raeume.map((r) => r.heizlast_w).filter((w): w is number => typeof w === 'number');
   return werte.length ? werte.reduce((s, w) => s + w, 0) : null;
-}
-
-/** Raum mit Wärmebedarf, ohne Heizfläche und ohne „Keine Heizfläche“: wahrscheinlich vergessen. */
-export function heizflaecheFehltVermutlich(r: Raum): boolean {
-  return r.zustand === 'vorhanden' && (r.heizlast_w ?? 0) > 0 && r.heizflaechen.length === 0 && r.keine_heizflaeche !== true;
 }
 
 const STATI: EinheitStatus[] = ['offen', 'in_arbeit', 'fertig', 'nicht_angetroffen'];
@@ -187,6 +183,8 @@ export function EinheitSeite(props: { eid: string }) {
   const vorhanden = a.raeume.filter((r) => r.zustand === 'vorhanden');
   const andere = a.raeume.filter((r) => r.zustand !== 'vorhanden');
   const summe = heizlastSumme(vorhanden);
+  const [ziel, setZiel] = useState<PpZiel | null>(null);
+  useEffect(abschlussSprung, []);
 
   return (
     <div>
@@ -204,7 +202,7 @@ export function EinheitSeite(props: { eid: string }) {
           </div>
         )}
 
-        <PruefpunkteListe a={a} />
+        <PruefpunkteListe a={a} ziel={ziel} />
 
         {a.gewerbe && (
           <div class="block gewerbe-kopf">
@@ -267,7 +265,6 @@ export function EinheitSeite(props: { eid: string }) {
         {f.anGesamt > 0 && (
           <div class="annahmen-zaehler">
             Annahmen {f.anGeprueft}/{f.anGesamt} geprüft
-            <span class="feld-hinweis"> (Prüfpunkte, lichte Höhe, beheizt, Fenster laut Plan)</span>
           </div>
         )}
         {summe !== null && (
@@ -302,22 +299,14 @@ export function EinheitSeite(props: { eid: string }) {
           </Feld>
         </div>
 
-        <div class="knopfreihe">
-          <button class="knopf" onClick={() => gehe({ name: 'export', eid: a.einheit_id })}>
-            Diese Einheit exportieren
-          </button>
-          {a.status !== 'fertig' && (
-            <button
-              class="knopf primaer"
-              onClick={() => {
-                statusSetzen(a.einheit_id, 'fertig');
-                gehe({ name: 'projekt' });
-              }}
-            >
-              Einheit fertig
-            </button>
-          )}
-        </div>
+        <Abschluss
+          a={a}
+          was="Einheit"
+          onSprung={(p) => {
+            if (p.art === 'raum') gehe({ name: 'raum', eid: a.einheit_id, rid: p.rid });
+            else if (p.art === 'pruefpunkt') setZiel({ id: p.id });
+          }}
+        />
       </main>
     </div>
   );

@@ -108,6 +108,25 @@ export function ppPruefen(q: Pruefpunkt, d: PlanPruefpunkt, b: Bestaetigung | nu
   }
 }
 
+/**
+ * Prüfpunkt mit Annahme bei „ändern“: erledigt, sobald etwas eingegeben ist (die unveränderte Vorbefüllung zählt
+ * nicht). Damit gibt es keinen getrennten Haken neben passt / ändern / unklar.
+ */
+export function ppErledigtNachEingabe(q: Pruefpunkt, d: PlanPruefpunkt | undefined): void {
+  if (!d?.annahme || q.bestaetigung !== 'geaendert') return;
+  const w = q.wert;
+  const vorbefuellt = w.status === 'geschätzt' && w.wert === d.annahme.wert;
+  const zahl = d.typ === 'zahl' && w.wert !== null && !vorbefuellt;
+  q.erledigt = q.antwort !== null || zahl || q.notiz.trim() !== '' || q.fotos.length > 0;
+}
+
+/** Prüfpunkt noch offen? Mit Annahme zählt die Prüfung, ohne Annahme der Haken. */
+export function ppOffen(q: Pruefpunkt, d: PlanPruefpunkt | undefined): boolean {
+  if (q.im_plan_entfallen) return false;
+  if (!d?.annahme) return !q.erledigt;
+  return (q.bestaetigung ?? null) === null || !q.erledigt;
+}
+
 // ---------------- Raum-Annahmen ----------------
 
 export function raumBestaetigung(r: Raum): Record<RaumAnnahmeSchluessel, Bestaetigung | null> {

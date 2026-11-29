@@ -219,6 +219,10 @@ export interface Heizflaeche {
   fotos: string[];
   /** Seit 1.7.0: hf_id der Vorlage bei „Gleicher Heizkörper nochmal“. */
   kopie_von?: string | null;
+  /** Seit 1.7.0: Ist das Ventil voreinstellbar? */
+  voreinstellbar?: Antwort | null;
+  /** Intern: Werte vom letzten Heizkörper der Einheit vorgeschlagen (hf_id der Vorlage, vorgeschlagene Bauhöhe). */
+  vorschlag?: { von: string; bauhoehe_mm: number | null };
   geaendert_am: string | null;
 }
 
@@ -284,6 +288,8 @@ export interface Raum {
   lichte_hoehe_m?: Messwert;
   /** Seit 1.5.0: Wird der Raum vor Ort beheizt? */
   beheizt_vor_ort?: Antwort | null;
+  /** Seit 1.7.0: Fläche vor Ort, wenn die Projektdatei keine Fläche liefert. */
+  flaeche_vor_ort_m2?: Messwert;
   /** Seit 1.6.0: Prüfung der Raum-Annahmen (lichte Höhe, beheizt). Werte stehen in lichte_hoehe_m und beheizt_vor_ort. */
   annahmen_bestaetigung?: Record<RaumAnnahmeSchluessel, Bestaetigung | null>;
   /** Intern: Stand der Annahme bei der Bestätigung. */
@@ -316,6 +322,11 @@ export interface HzAbgang {
   bezeichnung: string;
   pumpe: boolean | null;
   mischer_stellantrieb: boolean | null;
+  /** Seit 1.7.0, fehlen bei älteren Aufnahmen (= null bzw. leer). */
+  mischer?: Antwort | null;
+  pumpe_einstellung?: string;
+  strangregulierventil?: Antwort | null;
+  differenzdruckregler?: Antwort | null;
   notiz: string;
   fotos: string[];
   geaendert_am: string | null;
@@ -482,6 +493,8 @@ export interface Projekt {
   importiert_am: string;
   /** Hinweis zum Projekt aus der Projektdatei (projekt.hinweis). */
   hinweis?: string;
+  /** Seit 1.7.0 (projekt.erfassung): was vor Ort erfasst wird. Fehlt der Schalter, gilt alles als zu erfassen. */
+  erfassung?: { fenster: boolean };
   /** Stand der Projektdatei (projekt.stand). */
   stand?: string;
   /** Auffälligkeiten beim Einlesen. Eine Datei im verbindlichen Format erzeugt keine. */
@@ -531,53 +544,35 @@ export interface HzPunktDef {
   bezeichnung: string;
   /** Kurzname für den Dateinamen (HZ_<kurz>_01.jpg) */
   kurz: string;
-  janein?: boolean;
-  text?: string; // Beschriftung des Textfelds
-  textVorschlaege?: string[];
-  zahl?: string; // Beschriftung des Zahlenfelds inkl. Einheit
-  zahlMitStatus?: boolean;
+  /** Auswahl mit festen Schlüsseln, gespeichert in text */
+  auswahl?: Record<string, string>;
+  /** Zahl mit Status: Einheit */
+  einheit?: string;
   hinweis?: string;
 }
 
+/** Abfragen der Heizzentrale seit 1.7.0, dazu die Heizkreise (Abgänge). */
 export const HZ_PUNKTE: HzPunktDef[] = [
-  { punkt_id: 'verteiler', bezeichnung: 'Verteilerbalken gesamt', kurz: 'Verteiler', text: 'Notiz zum Verteiler' },
-  { punkt_id: 'pumpen', bezeichnung: 'Pumpen (Typenschild)', kurz: 'Pumpen', text: 'Fabrikat/Typ', hinweis: 'Typenschild jeder Pumpe fotografieren.' },
-  { punkt_id: 'regelgeraet', bezeichnung: 'Regelgerät', kurz: 'Regelgeraet', text: 'Fabrikat/Typ' },
-  { punkt_id: 'fernwaerme', bezeichnung: 'Fernwärme-Übergabestation (Typenschild)', kurz: 'Fernwaerme', text: 'Fabrikat/Leistung' },
-  {
-    punkt_id: 'innendurchmesser',
-    bezeichnung: 'Innendurchmesser erster Strangabschnitt',
-    kurz: 'Innendurchmesser',
-    zahl: 'Innendurchmesser in mm',
-    zahlMitStatus: true,
-  },
-  {
-    punkt_id: 'rohrmaterial',
-    bezeichnung: 'Rohrmaterial',
-    kurz: 'Rohrmaterial',
-    text: 'Rohrmaterial',
-    textVorschlaege: ['Stahl', 'Kupfer', 'Edelstahl', 'Kunststoff', 'Verbundrohr', 'unbekannt'],
-  },
-  { punkt_id: 'schlammabscheider', bezeichnung: 'Schlammabscheider', kurz: 'Schlammabscheider', janein: true },
-  { punkt_id: 'entlueftung', bezeichnung: 'Entlüftung', kurz: 'Entlueftung', janein: true },
-  { punkt_id: 'druckhaltung', bezeichnung: 'Druckhaltung', kurz: 'Druckhaltung', janein: true },
-  {
-    punkt_id: 'strangventile',
-    bezeichnung: 'Strangventile/Differenzdruckregler',
-    kurz: 'Strangventile',
-    janein: true,
-    text: 'Fabrikat',
-  },
-  {
-    punkt_id: 'trinkwasser',
-    bezeichnung: 'Trinkwassererwärmung',
-    kurz: 'Trinkwasser',
-    text: 'Art',
-    textVorschlaege: ['Speicher', 'Frischwasserstation', 'Durchlauferhitzer dezentral', 'keine zentrale'],
-    zahl: 'Speichergröße in Liter',
-    zahlMitStatus: true,
-  },
+  { punkt_id: 'system', bezeichnung: 'System', kurz: 'System', auswahl: { zweirohr: 'Zweirohr', einrohr: 'Einrohr', unklar: 'unklar' } },
+  { punkt_id: 'fernwaerme', bezeichnung: 'Fernwärmestation: Typenschild', kurz: 'Fernwaerme', hinweis: 'Typenschild formatfüllend fotografieren.' },
+  { punkt_id: 'regelgeraet', bezeichnung: 'Fernwärmestation: Regler mit Heizkurve', kurz: 'Regelgeraet', hinweis: 'Regler und eingestellte Heizkurve fotografieren.' },
+  { punkt_id: 'vorlauf', bezeichnung: 'Vorlauf-Ist', kurz: 'Vorlauf', einheit: '°C' },
+  { punkt_id: 'ruecklauf', bezeichnung: 'Rücklauf-Ist', kurz: 'Ruecklauf', einheit: '°C' },
+  { punkt_id: 'aussentemperatur', bezeichnung: 'Außentemperatur', kurz: 'Aussentemperatur', einheit: '°C' },
+  { punkt_id: 'trinkwasser', bezeichnung: 'Trinkwasser (Info)', kurz: 'Trinkwasser', hinweis: 'Nur Foto.' },
 ];
+
+/** Punkte der Checkliste bis 1.6.0. Werden nicht mehr abgefragt; vorhandene Angaben bleiben in Aufnahme und Export. */
+export const HZ_PUNKTE_ALT: Record<string, string> = {
+  verteiler: 'Verteilerbalken gesamt',
+  pumpen: 'Pumpen (Typenschild)',
+  innendurchmesser: 'Innendurchmesser erster Strangabschnitt',
+  rohrmaterial: 'Rohrmaterial',
+  schlammabscheider: 'Schlammabscheider',
+  entlueftung: 'Entlüftung',
+  druckhaltung: 'Druckhaltung',
+  strangventile: 'Strangventile/Differenzdruckregler',
+};
 
 // ---------------- Standardmaße Fenster (Vorschläge zum Antippen, Breite × Höhe in mm) ----------------
 

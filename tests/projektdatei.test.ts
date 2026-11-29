@@ -111,8 +111,8 @@ describe('Projektdatei im verbindlichen Format', () => {
     const aufnahmen = p.einheiten.map((e) => neueAufnahme(p.projekt_id, e));
     const zeile = csvDateien(p, aufnahmen)['raeume.csv'].split('\r\n').find((z) => z.includes('EH002-R03'))!;
     // 1.5.0: neue Spalten am Ende (keine_heizflaeche, lichte_hoehe_m, lichte_hoehe_status, beheizt_vor_ort)
-    // 1.6.0: zusätzlich lichte_hoehe_bestaetigung, beheizt_bestaetigung
-    expect(zeile).toBe('EH002;EH002-R03;03;Lüftungszentrale;technik;;;plan;vorhanden;nein;0;0;nein;;;nein;;;;;');
+    // 1.6.0: zusätzlich lichte_hoehe_bestaetigung, beheizt_bestaetigung; 1.7.0: flaeche_vor_ort_m2, flaeche_vor_ort_status
+    expect(zeile).toBe('EH002;EH002-R03;03;Lüftungszentrale;technik;;;plan;vorhanden;nein;0;0;nein;;;nein;;;;;;;');
     const json = aufnahmeJson(p, aufnahmen, 'komplett', 'alle', '2026-12-04T10:00:00+01:00');
     const r = json.einheiten.find((e) => e.einheit_id === 'EH002')!.raeume.find((x) => x.raum_id === 'EH002-R03')!;
     expect(r.soll_temp_c).toBeNull();
@@ -216,23 +216,26 @@ describe.skipIf(echte.length === 0)('Echte Projektdateien (nur lokal)', () => {
   }
 
   const ism = join(DATA, 'ismaninger136.objekt.json');
-  it.skipIf(!existsSync(ism))('ismaninger136 Fassung 4: 47 Einheiten, 295 Räume, 278 Prüfpunkte, Annahmen und Fenster laut Plan', () => {
+  it.skipIf(!existsSync(ism))('ismaninger136 Fassung 5: 47 Einheiten, 295 Räume, 117 Prüfpunkte, keine Fenster, 15 Räume mit Annahme beheizt', () => {
     const roh = JSON.parse(readFileSync(ism, 'utf-8')) as RohDatei;
     const r = pruefeFormat(roh);
     const { p, anzahlRaeume, anzahlPruefpunkte } = r;
     expect(p.einheiten).toHaveLength(47);
     expect(anzahlRaeume).toBe(295);
-    expect(anzahlPruefpunkte).toBe(278);
-    // Fassung 3: Annahmen an fast allen Prüfpunkten und Räumen, 226 Fenster laut Plan in 136 Räumen.
-    expect(r.anzahlPPAnnahmen).toBeGreaterThan(0);
-    expect(r.raeumeMitAnnahmen).toBeGreaterThan(0);
-    expect(r.anzahlFensterPlan).toBe(226);
-    expect(r.raeumeMitFensterPlan).toBe(136);
-    const w204 = p.einheiten.find((e) => e.einheit_id === 'EH007')!;
-    expect(w204.raeume.find((x) => x.raum_id === 'EH007-R03')!.fenster_plan!.map((f) => f.id)).toEqual(['EH007-R03-F01', 'EH007-R03-F02']);
-    expect(w204.raeume.find((x) => x.raum_id === 'EH007-R03')!.annahmen!.lichte_hoehe_m!.wert).toBeGreaterThan(2);
+    expect(anzahlPruefpunkte).toBe(117);
+    // Fassung 5: Fenster werden vor Ort nicht erfasst; Raum-Annahmen nur noch „beheizt“ bei 15 Räumen.
+    expect(p.erfassung).toEqual({ fenster: false });
+    expect(r.anzahlFensterPlan).toBe(0);
+    expect(r.raeumeMitFensterPlan).toBe(0);
+    expect(r.raeumeMitAnnahmen).toBe(15);
+    for (const pr of p.einheiten.flatMap((e) => e.raeume))
+      if (pr.annahmen) expect(Object.keys(pr.annahmen), pr.raum_id).toEqual(['beheizt']);
+    const pp = new Map(p.einheiten.flatMap((e) => e.pruefpunkte ?? []).map((q) => [q.id, q]));
+    for (const id of ['EH004-P11', 'EH015-P11', 'EH034-P11', 'EH037-P11', 'EH066-P10'])
+      expect(pp.get(id), id).toMatchObject({ typ: 'zahl', einheit: 'm' });
+    expect([...pp.values()].filter((q) => q.id.endsWith('-P12') && q.text.startsWith('Außenfenster vorhanden')).length).toBeGreaterThan(0);
     expect(roh.einheiten.find((e) => e.id === 'HZ')!.raeume).toHaveLength(0);
-    // Fassung 4 (Stand 29.11.2026): EH066 Fr 08:00, EH015 (Whg. 203) als einzige Wohnung am Freitag, 15:45.
+    // Termine wie Fassung 4 (Stand 29.11.2026): EH066 Fr 08:00, EH015 (Whg. 203) als einzige Wohnung am Freitag, 15:45.
     expect(p.stand).toBe('2026-11-29');
     expect(roh.einheiten.find((e) => e.id === 'EH066')!.termin).toBe('2026-12-04T08:00');
     expect(roh.einheiten.find((e) => e.id === 'EH015')!.termin).toBe('2026-12-04T15:45');
@@ -243,7 +246,7 @@ describe.skipIf(echte.length === 0)('Echte Projektdateien (nur lokal)', () => {
     }
     const tage = gruppiertNachTag(p.einheiten);
     expect(tage.map(([t, l]) => [t, l.length])).toEqual([['2026-12-04', 24], ['2026-12-05', 23]]);
-    expect(tage[0][1].slice(0, 3).map((e) => e.einheit_id)).toEqual(['EH066', 'HZ', 'ALLG']);
+    expect(tage[0][1].slice(0, 3).map((e) => [e.einheit_id, e.uhrzeit])).toEqual([['EH066', '08:00'], ['HZ', '08:30'], ['ALLG', '08:30']]);
     for (const id of ['ALLG-1OG', 'ALLG-2OG', 'ALLG-3OG', 'ALLG-4OG'])
       expect(p.einheiten.find((e) => e.einheit_id === id)?.art, id).toBe('allgemein');
     const allg = p.einheiten.find((e) => e.einheit_id === 'ALLG')!;

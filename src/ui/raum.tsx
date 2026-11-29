@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useState } from 'preact/hooks';
 import type {
   Bestaetigung,
   EinheitAufnahme,
@@ -25,7 +25,8 @@ import {
   VERGLASUNG_TEXT,
   ZUSTAND_TEXT,
 } from '../model';
-import { aendern, fotosEntfernen, fotosVon, gehe, planEinheit, S } from '../store';
+import { aendern, fensterErfassen, fotosEntfernen, fotosVon, gehe, planEinheit, S } from '../store';
+import { letzteHeizflaeche, vorschlagUebernehmen } from '../heizflaeche';
 import {
   fensterDatensatzEntfernt,
   fensterPlanPruefen,
@@ -46,6 +47,7 @@ import {
   FotoLeiste,
   Hinweis,
   Kopf,
+  MessFeld,
   StatusSchalter,
   Tasten,
   TextFeld,
@@ -56,7 +58,8 @@ import {
   fotoZeigen,
 } from './common';
 import { hfMangel, hfMangelText, raumMaengel } from '../pruefung';
-import { flaecheText, heizflaecheFehltVermutlich, heizlastText, nutzungText, sollTempFuer, sollText } from './einheit';
+import { flaecheText, heizlastText, nutzungText, sollTempFuer, sollText } from './einheit';
+import { zumAbschlussGehen } from './abschluss';
 
 /** 2.55 → „2,55“ */
 const meterText = (n: number) => n.toFixed(2).replace('.', ',');
@@ -72,6 +75,8 @@ export function neueHeizflaeche(r: Raum, jetzt: string, vorlage?: Heizflaeche): 
     k.ventil.voreinstellung_ablesbar = null;
     k.ventil.voreinstellung_wert = '';
     k.notiz = '';
+    k.voreinstellbar = null;
+    delete k.vorschlag;
     k.kopie_von = vorlage.hf_id;
     k.geaendert_am = jetzt;
     return k;
@@ -91,15 +96,19 @@ export function neueHeizflaeche(r: Raum, jetzt: string, vorlage?: Heizflaeche): 
     nische_mm: { breite: null, hoehe: null, status: null },
     notiz: '',
     fotos: [],
+    voreinstellbar: null,
     geaendert_am: jetzt,
   };
 }
 
+/** Neue Heizfläche. Ohne Vorlage werden Art, Typ und Bauhöhe vom letzten Heizkörper der Einheit vorgeschlagen. */
 export function heizflaecheAnlegenOhneNavigation(eid: string, rid: string, vorlage?: Heizflaeche): Heizflaeche {
   let h!: Heizflaeche;
   aendern(eid, (a, jetzt) => {
     const r = a.raeume.find((x) => x.raum_id === rid)!;
     h = neueHeizflaeche(r, jetzt, vorlage);
+    const letzte = vorlage ? null : letzteHeizflaeche(a);
+    if (letzte) vorschlagUebernehmen(h, letzte);
     r.heizflaechen.push(h);
     r.keine_heizflaeche = false;
     r.erledigt = false;
@@ -135,23 +144,19 @@ function leeresFenster(jetzt: string, a?: EinheitAufnahme): Fenster {
   return { fenster_id: uuid(), anzahl: 1, verglasung: letztes?.verglasung ?? null, rahmen: letztes?.rahmen ?? null, breite_mm: null, hoehe_mm: null, masse_status: null, art: null, erneuert: null, baujahr: null, fotos: [], geaendert_am: jetzt };
 }
 
-let zuFenstern = false;
-
-/** Von der Heizfläche weiter zu den Fenstern des Raums. Legt das erste Fenster gleich an. */
-export function fensterAufnehmen(eid: string, rid: string) {
-  const r = S.aufnahmen.get(eid)!.raeume.find((x) => x.raum_id === rid)!;
-  const plan = planEinheit(eid)?.raeume.find((x) => x.raum_id === rid)?.fenster_plan ?? [];
-  // Mit Fenstern laut Plan nichts anlegen: dort genügt „passt“.
-  if (r.fenster.length === 0 && plan.length === 0)
-    aendern(eid, (a, jetzt) => {
-      const x = a.raeume.find((q) => q.raum_id === rid)!;
-      x.fenster.push(leeresFenster(jetzt, a));
-      x.geaendert_am = jetzt;
-    });
-  zuFenstern = true;
-  gehe({ name: 'raum', eid, rid });
+function raumAbschliessen(eid: string, rid: string, keineHeizflaeche: boolean) {
+  aendern(eid, (a, jetzt) => {
+    const r = a.raeume.find((x) => x.raum_id === rid)!;
+    r.erledigt = true;
+    if (keineHeizflaeche && r.heizflaechen.length === 0) r.keine_heizflaeche = true;
+    r.geaendert_am = jetzt;
+  });
+  const n = naechsterRaum(S.aufnahmen.get(eid)!, rid);
+  if (n) gehe({ name: 'raum', eid, rid: n.raum_id });
+  else zumAbschlussGehen(eid);
 }
 
+/** „Raum fertig“. Fragt nur bei unvollständigen Heizflächen nach; alles andere steht unter „Noch offen“ der Einheit. */
 export function raumFertig(eid: string, rid: string) {
   const raum = S.aufnahmen.get(eid)!.raeume.find((x) => x.raum_id === rid)!;
   const maengel = raumMaengel(raum);
@@ -164,28 +169,12 @@ export function raumFertig(eid: string, rid: string) {
     gehe({ name: 'raum', eid, rid });
     return;
   }
-  let keine = false;
-  if (heizflaecheFehltVermutlich(raum)) {
-    if (!confirm(`Keine Heizfläche erfasst. ${heizlastText(raum.heizlast_w)}.
+  raumAbschliessen(eid, rid, false);
+}
 
-OK: als „Keine Heizfläche“ abschließen
-Abbrechen: im Raum bleiben`))
-      return;
-    keine = true;
-  }
-  aendern(eid, (a, jetzt) => {
-    const r = a.raeume.find((x) => x.raum_id === rid)!;
-    r.erledigt = true;
-    if (keine) r.keine_heizflaeche = true;
-    r.geaendert_am = jetzt;
-  });
-  const a = S.aufnahmen.get(eid)!;
-  const n = naechsterRaum(a, rid);
-  if (n) gehe({ name: 'raum', eid, rid: n.raum_id });
-  else {
-    alert('Alle Räume dieser Einheit sind erledigt.');
-    gehe({ name: 'einheit', eid });
-  }
+/** „Keine Heizfläche, fertig“: Raum ohne Heizfläche bestätigen und weiter. */
+export function raumOhneHeizflaecheFertig(eid: string, rid: string) {
+  raumAbschliessen(eid, rid, true);
 }
 
 export function hfKurztext(h: Heizflaeche): string {
@@ -471,6 +460,11 @@ export function RaumSeite(props: { eid: string; rid: string }) {
   const hatAnnahmen = !!pr && (!!pr.annahmen || (pr.fenster_plan?.length ?? 0) > 0);
   const offeneAnnahmen = raumAnnahmenOffen(r, pr);
   const planFenster = pr?.fenster_plan ?? [];
+  const mitFenster = fensterErfassen();
+  const [raumOffen, setRaumOffen] = useState(false);
+  const [nutzungOffen, setNutzungOffen] = useState(false);
+  const flaecheFehlt = r.flaeche_plan_m2 === null;
+  const flaecheVorOrt = r.flaeche_vor_ort_m2 ?? { wert: null, status: null };
   const weitereFenster = r.fenster.filter((f) => !f.fenster_plan_id || !planFenster.some((pf) => pf.id === f.fenster_plan_id));
   const setRaum = (fn: (x: Raum) => void) =>
     aendern(a.einheit_id, (au, jetzt) => {
@@ -480,35 +474,17 @@ export function RaumSeite(props: { eid: string; rid: string }) {
     });
   const nutzungen = S.projekt?.nutzungsarten ?? [];
   const maengel = raumMaengel(r);
-  useEffect(() => {
-    if (!zuFenstern) return;
-    zuFenstern = false;
-    requestAnimationFrame(() => document.getElementById('fenster')?.scrollIntoView({ block: 'start' }));
-  }, [props.rid]);
-
   return (
     <div>
       <Kopf
         titel={`${r.nr} ${r.name}`}
         unter={`${pe?.bezeichnung ?? a.einheit_id}${a.aufgenommen_bezeichnung !== pe?.bezeichnung ? ' → ' + a.aufgenommen_bezeichnung : ''} · ${nutzungText(r.nutzung)} · ${sollText(r.soll_temp_c)}`}
-        zurueck={() => {
-          if (
-            heizflaecheFehltVermutlich(r) &&
-            !confirm(`Noch keine Heizfläche erfasst. ${heizlastText(r.heizlast_w)}.
-
-OK: Raum trotzdem verlassen
-Abbrechen: im Raum bleiben (Heizfläche erfassen oder „Keine Heizfläche“ antippen)`)
-          )
-            return;
-          gehe({ name: 'einheit', eid: a.einheit_id });
-        }}
+        zurueck={() => gehe({ name: 'einheit', eid: a.einheit_id })}
         rechts={<PlanKnopf eid={a.einheit_id} />}
       />
-      <main class="inhalt">
+      <main class="inhalt mit-fussleiste">
         <div class="raum-plan">
           {flaecheText(r.flaeche_plan_m2)} · {sollText(r.soll_temp_c)}
-          {heizlastText(r.heizlast_w) && <span class="raum-heizlast">{heizlastText(r.heizlast_w)}</span>}
-          {r.quelle && <div class="raum-quelle">{r.quelle}</div>}
         </div>
         {r.im_plan_entfallen && <Hinweis art="warn">Dieser Raum ist in der aktuellen Projektdatei nicht mehr enthalten. Die Aufnahmen bleiben erhalten.</Hinweis>}
         {r.zustand !== 'vorhanden' && <Hinweis art="warn">Raum ist als „{ZUSTAND_TEXT[r.zustand]}“ markiert.</Hinweis>}
@@ -533,9 +509,7 @@ Abbrechen: im Raum bleiben (Heizfläche erfassen oder „Keine Heizfläche“ an
                 Raum wie angenommen ({offeneAnnahmen} offen)
               </button>
             )}
-            {offeneAnnahmen > 0 && (
-              <div class="feld-hinweis">Bestätigt lichte Höhe, beheizt und alle Fenster laut Plan, die noch offen sind. Heizflächen sind davon nicht betroffen.</div>
-            )}
+            {offeneAnnahmen > 0 && <div class="feld-hinweis">Bestätigt alle offenen Annahmen des Raums. Heizflächen sind davon nicht betroffen.</div>}
             <RaumAnnahmeZeilen a={a} r={r} pr={pr!} />
           </>
         )}
@@ -574,95 +548,107 @@ Abbrechen: im Raum bleiben (Heizfläche erfassen oder „Keine Heizfläche“ an
           <button class="knopf gross primaer" onClick={() => heizflaecheAnlegen(a.einheit_id, r.raum_id)}>
             + Heizfläche
           </button>
-          {r.heizflaechen.length === 0 && (
-            <button
-              class={`knopf gross ${r.keine_heizflaeche ? 'aktiv-gruen' : ''}`}
-              aria-pressed={r.keine_heizflaeche === true}
-              onClick={() => setRaum((x) => (x.keine_heizflaeche = !x.keine_heizflaeche))}
-            >
-              {r.keine_heizflaeche ? '✓ Keine Heizfläche' : 'Keine Heizfläche'}
-            </button>
-          )}
         </div>
-        {!pr?.annahmen?.beheizt && (
-          <Feld titel="Beheizt vor Ort">
-            <Tasten werte={ANTWORTEN} wert={r.beheizt_vor_ort ?? null} onWahl={(w) => setRaum((x) => (x.beheizt_vor_ort = w))} />
-          </Feld>
+        {r.keine_heizflaeche && r.heizflaechen.length === 0 && (
+          <div class="knopfreihe">
+            <button class="knopf aktiv-gruen" onClick={() => setRaum((x) => (x.keine_heizflaeche = false))}>
+              ✓ Keine Heizfläche – zurücknehmen
+            </button>
+          </div>
         )}
 
-        <h2 id="fenster">Fenster</h2>
-        {planFenster.length > 0 && (
+        {mitFenster && (
           <>
-            <h3>Laut Plan</h3>
-            {planFenster.map((pf) => (
-              <PlanFensterBlock key={pf.id} a={a} r={r} pf={pf} />
+            <h2>Fenster</h2>
+            {planFenster.length > 0 && (
+              <>
+                <h3>Laut Plan</h3>
+                {planFenster.map((pf) => (
+                  <PlanFensterBlock key={pf.id} a={a} r={r} pf={pf} />
+                ))}
+                <h3>Weitere Fenster (nicht im Plan)</h3>
+              </>
+            )}
+            {weitereFenster.map((f, i) => (
+              <FensterBlock key={f.fenster_id} a={a} r={r} f={f} titel={`Fenster ${i + 1}`} />
             ))}
-            {(weitereFenster.length > 0 || planFenster.length > 0) && <h3>Weitere Fenster (nicht im Plan)</h3>}
+            <button class="knopf gross" onClick={() => setRaum((x) => x.fenster.push(leeresFenster(isoJetzt(), S.aufnahmen.get(a.einheit_id))))}>
+              + Fenster
+            </button>
           </>
         )}
-        {weitereFenster.map((f, i) => (
-          <FensterBlock key={f.fenster_id} a={a} r={r} f={f} titel={`Fenster ${i + 1}`} />
-        ))}
-        <button
-          class="knopf gross"
-          onClick={() =>
-            setRaum((x) =>
-              x.fenster.push(leeresFenster(isoJetzt(), S.aufnahmen.get(a.einheit_id))),
-            )
-          }
-        >
-          + Fenster
-        </button>
 
         <div class="block">
-          <h3>Raum</h3>
-          <Feld titel="Nutzung" hinweis={r.nutzung_plan && r.nutzung !== r.nutzung_plan ? `laut Plan: ${nutzungText(r.nutzung_plan)}` : undefined}>
-            <Tasten
-              werte={nutzungen.map((n) => n.schluessel)}
-              wert={r.nutzung}
-              text={nutzungText}
-              abwaehlbar={false}
-              onWahl={(w) =>
-                w &&
-                setRaum((x) => {
-                  x.nutzung = w;
-                  // Auch null übernehmen (z. B. Technik ohne Solltemperatur), sonst bliebe der alte Wert stehen.
-                  x.soll_temp_c = sollTempFuer(w);
-                })
-              }
-            />
-          </Feld>
-          {!pr?.annahmen?.lichte_hoehe_m && (
-            <Feld titel="Lichte Raumhöhe (m)">
-              <WahlMess
-                werte={LICHTE_HOEHEN}
-                ganzzahl={false}
-                text={meterText}
-                einheit="m"
-                wert={r.lichte_hoehe_m ?? { wert: null, status: null }}
-                onAendern={(m) => setRaum((x) => (x.lichte_hoehe_m = m))}
-              />
-            </Feld>
-          )}
-          <Feld titel="Zustand">
-            <Tasten werte={ZUSTAENDE} wert={r.zustand} text={(z) => ZUSTAND_TEXT[z]} abwaehlbar={false} onWahl={(z) => z && setRaum((x) => (x.zustand = z))} />
-          </Feld>
-          <Feld titel="Notiz zum Raum" hinweis={r.zustand === 'zusammengelegt' ? 'Bitte notieren, mit welchem Raum zusammengelegt.' : undefined}>
-            <TextFeld mehrzeilig wert={r.notiz} onAendern={(s) => setRaum((x) => (x.notiz = s))} />
-          </Feld>
-        </div>
-
-        <div class="knopfreihe">
-          {r.erledigt ? (
-            <button class="knopf" onClick={() => setRaum((x) => (x.erledigt = false))}>
-              ✓ erledigt – wieder öffnen
-            </button>
-          ) : null}
-          <button class="knopf gross primaer" onClick={() => raumFertig(a.einheit_id, r.raum_id)}>
-            Raum fertig → nächster Raum
+          <button class="klapp-kopf" aria-expanded={raumOffen} onClick={() => setRaumOffen(!raumOffen)}>
+            <span>{raumOffen ? '▾' : '▸'} Raum</span>
+            <span class="tag-zaehler">
+              {[
+                ZUSTAND_TEXT[r.zustand],
+                nutzungText(r.nutzung),
+                flaecheFehlt && flaecheVorOrt.wert === null ? 'Fläche fehlt' : '',
+                r.notiz.trim() !== '' ? 'Notiz' : '',
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </span>
           </button>
+          {raumOffen && (
+            <>
+              <Feld titel="Zustand">
+                <Tasten werte={ZUSTAENDE} wert={r.zustand} text={(z) => ZUSTAND_TEXT[z]} abwaehlbar={false} onWahl={(z) => z && setRaum((x) => (x.zustand = z))} />
+              </Feld>
+              <Feld titel="Nutzung" hinweis={r.nutzung_plan && r.nutzung !== r.nutzung_plan ? `laut Plan: ${nutzungText(r.nutzung_plan)}` : undefined}>
+                {nutzungOffen ? (
+                  <Tasten
+                    werte={nutzungen.map((n) => n.schluessel)}
+                    wert={r.nutzung}
+                    text={nutzungText}
+                    abwaehlbar={false}
+                    onWahl={(w) => {
+                      setNutzungOffen(false);
+                      if (!w || w === r.nutzung) return;
+                      setRaum((x) => {
+                        x.nutzung = w;
+                        // Auch null übernehmen (z. B. Technik ohne Solltemperatur), sonst bliebe der alte Wert stehen.
+                        x.soll_temp_c = sollTempFuer(w);
+                      });
+                    }}
+                  />
+                ) : (
+                  <button class="knopf" onClick={() => setNutzungOffen(true)}>
+                    {nutzungText(r.nutzung)} ▾
+                  </button>
+                )}
+              </Feld>
+              {(flaecheFehlt || flaecheVorOrt.wert !== null) && (
+                <Feld titel="Fläche vor Ort (m²)">
+                  <MessFeld ganzzahl={false} einheit="m²" wert={flaecheVorOrt} onAendern={(m) => setRaum((x) => (x.flaeche_vor_ort_m2 = m))} />
+                </Feld>
+              )}
+              <Feld titel="Notiz zum Raum" hinweis={r.zustand === 'zusammengelegt' ? 'Bitte notieren, mit welchem Raum zusammengelegt.' : undefined}>
+                <TextFeld mehrzeilig wert={r.notiz} onAendern={(s) => setRaum((x) => (x.notiz = s))} />
+              </Feld>
+              {heizlastText(r.heizlast_w) && <span class="raum-heizlast">{heizlastText(r.heizlast_w)}</span>}
+              {r.quelle && <div class="raum-quelle">{r.quelle}</div>}
+            </>
+          )}
         </div>
+        {r.erledigt && (
+          <button class="knopf" onClick={() => setRaum((x) => (x.erledigt = false))}>
+            ✓ erledigt – wieder öffnen
+          </button>
+        )}
       </main>
+      <div class="fussleiste">
+        {r.heizflaechen.length === 0 && r.zustand === 'vorhanden' && (
+          <button class="knopf" onClick={() => raumOhneHeizflaecheFertig(a.einheit_id, r.raum_id)}>
+            Keine Heizfläche, fertig
+          </button>
+        )}
+        <button class="knopf primaer" onClick={() => raumFertig(a.einheit_id, r.raum_id)}>
+          Raum fertig → nächster Raum
+        </button>
+      </div>
     </div>
   );
 }

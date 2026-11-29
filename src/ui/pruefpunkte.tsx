@@ -1,10 +1,10 @@
 // Prüfpunkte je Einheit (einheiten[].pruefpunkte[] aus der Projektdatei). Inhalt kommt nur aus der Projektdatei.
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import type { Bestaetigung, EinheitAufnahme, PlanPruefpunkt, Pruefpunkt } from '../model';
 import { ANTWORTEN, BESTAETIGUNG_TEXT } from '../model';
 import { aendern, fotosVon, planEinheit } from '../store';
 import { fotoPraefix } from '../fotos';
-import { nachVorbefuellung, ppAnnahmenFortschritt, ppPruefen } from '../annahmen';
+import { nachVorbefuellung, ppAnnahmenFortschritt, ppErledigtNachEingabe, ppOffen, ppPruefen } from '../annahmen';
 import { AnnahmeKnoepfe, AnnahmeZeile, Feld, FotoLeiste, MessFeld, Tasten, TextFeld } from './common';
 
 const PRUEFUNGEN: Bestaetigung[] = ['bestaetigt', 'geaendert', 'unklar'];
@@ -15,36 +15,49 @@ export function pruefpunkteFortschritt(a: EinheitAufnahme): { erledigt: number; 
   return { erledigt: l.filter((q) => q.erledigt).length, gesamt: l.length };
 }
 
-function PunktBlock(props: { a: EinheitAufnahme; q: Pruefpunkt; d: PlanPruefpunkt | undefined }) {
+/** Sprungziel aus „Noch offen“. Jedes Antippen ist ein neues Objekt, damit auch derselbe Punkt noch einmal springt. */
+export interface PpZiel {
+  id: string;
+}
+
+function PunktBlock(props: { a: EinheitAufnahme; q: Pruefpunkt; d: PlanPruefpunkt | undefined; ziel: PpZiel | null }) {
   const { a, q, d } = props;
-  const [offen, setOffen] = useState(!q.erledigt);
+  // Mit Annahme genügt meist „passt“: Eingaben erst bei „ändern“, Foto und Notiz über den eigenen Knopf.
+  const [offen, setOffen] = useState(d?.annahme ? q.bestaetigung === 'geaendert' && !q.erledigt : !q.erledigt);
+  useEffect(() => {
+    if (props.ziel?.id !== q.id) return;
+    if (!d?.annahme || q.bestaetigung === 'geaendert') setOffen(true);
+    document.getElementById(`pp-${q.id}`)?.scrollIntoView({ block: 'start' });
+  }, [props.ziel]);
   const set = (fn: (x: Pruefpunkt) => void) =>
     aendern(a.einheit_id, (au, jetzt) => {
       const x = au.pruefpunkte!.find((p) => p.id === q.id)!;
       fn(x);
+      ppErledigtNachEingabe(x, d);
       x.geaendert_am = jetzt;
     });
   const zahl = d?.typ === 'zahl';
   const fotos = fotosVon(a.einheit_id, q.id);
   const ann = d?.annahme ?? null;
   const b = q.bestaetigung ?? null;
-  // Mit Annahme: Eingaben nur bei „ändern“ (alle) und „unklar“ (Notiz, Foto). Ohne Annahme wie in 1.5.0.
+  // Mit Annahme: Antwort und Zahl nur bei „ändern“, Foto und Notiz immer. Ohne Annahme wie in 1.5.0.
   const eingaben = !ann || b === 'geaendert';
-  const nurNotiz = !!ann && b === 'unklar';
   return (
-    <div class={`block pruefpunkt ${q.erledigt ? 'erfasst' : ''}`}>
+    <div id={`pp-${q.id}`} class={`block pruefpunkt sprungziel ${ppOffen(q, d) ? '' : 'erfasst'}`}>
       <div class="pp-kopf">
-        <button
-          class={`pp-haken ${q.erledigt ? 'aktiv' : ''}`}
-          aria-label={q.erledigt ? 'erledigt, antippen zum Öffnen' : 'als erledigt markieren'}
-          onClick={() => {
-            const neu = !q.erledigt;
-            set((x) => (x.erledigt = neu));
-            setOffen(!neu);
-          }}
-        >
-          {q.erledigt ? '✓' : ''}
-        </button>
+        {!ann && (
+          <button
+            class={`pp-haken ${q.erledigt ? 'aktiv' : ''}`}
+            aria-label={q.erledigt ? 'erledigt, antippen zum Öffnen' : 'als erledigt markieren'}
+            onClick={() => {
+              const neu = !q.erledigt;
+              set((x) => (x.erledigt = neu));
+              setOffen(!neu);
+            }}
+          >
+            {q.erledigt ? '✓' : ''}
+          </button>
+        )}
         <button class="pp-text" onClick={() => setOffen(!offen)}>
           <span class="pp-titel">{q.text}</span>
           {(d?.ort || d?.wirkung) && (
@@ -78,12 +91,19 @@ function PunktBlock(props: { a: EinheitAufnahme; q: Pruefpunkt; d: PlanPruefpunk
             text={(w) => BESTAETIGUNG_TEXT[w]}
             onWahl={(w) => {
               set((x) => ppPruefen(x, d!, w));
-              setOffen(w !== 'bestaetigt');
+              setOffen(w === 'geaendert' || w === 'unklar');
             }}
           />
         </>
       )}
-      {offen && (eingaben || nurNotiz) && (
+      {ann && !offen && (
+        <button class="knopf klein pp-mehr" onClick={() => setOffen(true)}>
+          Foto · Notiz
+          {fotos.length > 0 && ` · ${fotos.length} 📷`}
+          {q.notiz.trim() !== '' && ' · Notiz vorhanden'}
+        </button>
+      )}
+      {offen && (
         <>
           {eingaben && (
             <Feld titel="Antwort">
@@ -100,7 +120,7 @@ function PunktBlock(props: { a: EinheitAufnahme; q: Pruefpunkt; d: PlanPruefpunk
               />
             </Feld>
           )}
-          <Feld titel="Notiz" hinweis={nurNotiz ? 'Optional: warum nicht prüfbar. Diktat über das Mikrofon der Tastatur.' : 'Diktat über das Mikrofon der Tastatur.'}>
+          <Feld titel="Notiz" hinweis={b === 'unklar' ? 'Optional: warum nicht prüfbar. Diktat über das Mikrofon der Tastatur.' : 'Diktat über das Mikrofon der Tastatur.'}>
             <TextFeld mehrzeilig wert={q.notiz} onAendern={(s) => set((x) => (x.notiz = s))} />
           </Feld>
           <FotoLeiste
@@ -114,20 +134,27 @@ function PunktBlock(props: { a: EinheitAufnahme; q: Pruefpunkt; d: PlanPruefpunk
               eintragen: (au, name, jetzt) => {
                 const x = au.pruefpunkte!.find((p) => p.id === q.id)!;
                 x.fotos.push(name);
+                ppErledigtNachEingabe(x, d);
                 x.geaendert_am = jetzt;
               },
             }}
           />
-          <button
-            class={`knopf ${q.erledigt ? '' : 'primaer'}`}
-            onClick={() => {
-              const neu = !q.erledigt;
-              set((x) => (x.erledigt = neu));
-              setOffen(!neu);
-            }}
-          >
-            {q.erledigt ? '✓ erledigt – zuklappen' : 'Prüfpunkt erledigt'}
-          </button>
+          {ann ? (
+            <button class="knopf" onClick={() => setOffen(false)}>
+              Zuklappen
+            </button>
+          ) : (
+            <button
+              class={`knopf ${q.erledigt ? '' : 'primaer'}`}
+              onClick={() => {
+                const neu = !q.erledigt;
+                set((x) => (x.erledigt = neu));
+                setOffen(!neu);
+              }}
+            >
+              {q.erledigt ? '✓ erledigt – zuklappen' : 'Prüfpunkt erledigt'}
+            </button>
+          )}
         </>
       )}
     </div>
@@ -135,11 +162,14 @@ function PunktBlock(props: { a: EinheitAufnahme; q: Pruefpunkt; d: PlanPruefpunk
 }
 
 /** Einklappbare Liste mit Zähler „Prüfpunkte 2/4“. Ohne Prüfpunkte nichts. */
-export function PruefpunkteListe(props: { a: EinheitAufnahme }) {
+export function PruefpunkteListe(props: { a: EinheitAufnahme; ziel: PpZiel | null }) {
   const { a } = props;
   const liste = a.pruefpunkte ?? [];
   const f = pruefpunkteFortschritt(a);
   const [offen, setOffen] = useState(f.erledigt < f.gesamt);
+  useEffect(() => {
+    if (props.ziel) setOffen(true);
+  }, [props.ziel]);
   if (liste.length === 0) return null;
   const pe = planEinheit(a.einheit_id);
   const plan = new Map((pe?.pruefpunkte ?? []).map((d) => [d.id, d]));
@@ -154,7 +184,7 @@ export function PruefpunkteListe(props: { a: EinheitAufnahme }) {
         </span>
         {!offen && <span class="tag-zaehler">antippen zum Öffnen</span>}
       </button>
-      {offen && liste.map((q) => <PunktBlock key={q.id} a={a} q={q} d={plan.get(q.id)} />)}
+      {offen && liste.map((q) => <PunktBlock key={q.id} a={a} q={q} d={plan.get(q.id)} ziel={props.ziel} />)}
     </section>
   );
 }

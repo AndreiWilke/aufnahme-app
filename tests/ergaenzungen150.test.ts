@@ -7,7 +7,8 @@ import { aufnahmeJson, csvDateien } from '../src/export';
 import { fotoPraefix, naechsterDateiname, pruefpunktKurz } from '../src/fotos';
 import type { EinheitAufnahme, Fenster, Raum } from '../src/model';
 import { APP_VERSION } from '../src/model';
-import { heizflaecheFehltVermutlich, heizlastSumme, heizlastText } from '../src/ui/einheit';
+import { heizlastSumme, heizlastText } from '../src/ui/einheit';
+import { heizflaecheFehltVermutlich } from '../src/pruefung';
 import * as DB from '../src/db';
 import { projektOeffnen, S } from '../src/store';
 
@@ -72,7 +73,7 @@ describe('Anzeige Heizlast', () => {
     expect(heizlastSumme(aufnahmen().find((x) => x.einheit_id === 'ALLG')!.raeume)).toBeNull();
   });
 
-  it('fragt nur bei Wärmebedarf ohne Heizfläche und ohne „Keine Heizfläche“ nach', () => {
+  it('Hinweis nur bei Wärmebedarf ohne Heizfläche und ohne „Keine Heizfläche“ nach', () => {
     const r = aufnahmen().find((x) => x.einheit_id === 'EH013')!.raeume;
     const wohnraum = r[2];
     expect(heizflaecheFehltVermutlich(wohnraum)).toBe(true);
@@ -153,7 +154,7 @@ describe('Export: nur ergänzt, nichts umbenannt', () => {
     expect(Object.keys(th)).toEqual([
       'raum_id', 'nr', 'name', 'nutzung', 'flaeche_plan_m2', 'soll_temp_c', 'herkunft', 'zustand', 'erledigt', 'notiz',
       'im_plan_entfallen', 'heizflaechen', 'fenster', 'keine_heizflaeche', 'lichte_hoehe_m', 'beheizt_vor_ort',
-      'annahmen_bestaetigung', 'fenster_plan_bestaetigung', 'geaendert_am',
+      'annahmen_bestaetigung', 'fenster_plan_bestaetigung', 'flaeche_vor_ort_m2', 'geaendert_am',
     ]);
     expect(th).toMatchObject({ keine_heizflaeche: false, lichte_hoehe_m: { wert: 2.55, status: 'geschätzt' }, beheizt_vor_ort: 'ja' });
     const eh13 = j.einheiten.find((e) => e.einheit_id === 'EH013')!;
@@ -192,13 +193,13 @@ describe('Export: nur ergänzt, nichts umbenannt', () => {
     const kopf = (n: string) => c[n].slice(1).split('\r\n')[0];
     expect(kopf('raeume.csv')).toBe(
       'einheit_id;raum_id;nr;name;nutzung;flaeche_plan_m2;soll_temp_c;herkunft;zustand;erledigt;anzahl_heizflaechen;anzahl_fenster;im_plan_entfallen;notiz;geaendert_am;' +
-        'keine_heizflaeche;lichte_hoehe_m;lichte_hoehe_status;beheizt_vor_ort;lichte_hoehe_bestaetigung;beheizt_bestaetigung',
+        'keine_heizflaeche;lichte_hoehe_m;lichte_hoehe_status;beheizt_vor_ort;lichte_hoehe_bestaetigung;beheizt_bestaetigung;flaeche_vor_ort_m2;flaeche_vor_ort_status',
     );
     expect(kopf('fenster.csv')).toBe(
       'einheit_id;raum_id;raum_name;fenster_id;anzahl;verglasung;rahmen;breite_mm;hoehe_mm;masse_status;fotos;geaendert_am;art;erneuert;baujahr;fenster_plan_id',
     );
-    expect(c['raeume.csv']).toContain('ALLG;ALLG-R01;01;Treppenhaus 1;treppenhaus;;10;plan;vorhanden;nein;0;0;nein;;' + ZEIT + ';nein;2,55;geschätzt;ja;;\r\n');
-    expect(c['raeume.csv']).toContain('EH013;EH013-R01;01;Diele;diele;7,9;20;plan;vorhanden;ja;0;0;nein;;;ja;;;;;\r\n');
+    expect(c['raeume.csv']).toContain('ALLG;ALLG-R01;01;Treppenhaus 1;treppenhaus;;10;plan;vorhanden;nein;0;0;nein;;' + ZEIT + ';nein;2,55;geschätzt;ja;;;;\r\n');
+    expect(c['raeume.csv']).toContain('EH013;EH013-R01;01;Diele;diele;7,9;20;plan;vorhanden;ja;0;0;nein;;;ja;;;;;;;\r\n');
     expect(c['fenster.csv']).toContain(';1200;1400;geschätzt;EH013_Whg213_R03-Wohnraum_Fenster_Glasstempel_01.jpg;' + ZEIT + ';fenster;nein;1975;\r\n');
     const pp = c['pruefpunkte.csv'].slice(1).split('\r\n');
     expect(pp[1]).toBe(

@@ -280,9 +280,9 @@ describe('Export 1.6.0: nur ergänzt', () => {
     expect(zeilen('pruefpunkte.csv')[0]).toMatch(/;geaendert_am;bestaetigung;annahme_text;annahme_wert;annahme_status$/);
     expect(zeilen('pruefpunkte.csv')[1]).toMatch(/^ALLG;ALLG-P01;.*;zahl;;2,6;m;bestätigt;;ja;;;bestaetigt;lichte Höhe ca\. 2,60 m;2,6;A$/);
     expect(zeilen('pruefpunkte.csv')[3]).toMatch(/^EH013;EH013-P01;.*;unklar;Bestand 1975, 2-fach, nicht erneuert;2,7;S$/);
-    expect(zeilen('raeume.csv')[0]).toMatch(/;beheizt_vor_ort;lichte_hoehe_bestaetigung;beheizt_bestaetigung$/);
-    expect(c['raeume.csv']).toContain(';2,6;bestätigt;ja;bestaetigt;bestaetigt\r\n');
-    expect(c['raeume.csv']).toContain(';2,5;gemessen;;geaendert;\r\n');
+    expect(zeilen('raeume.csv')[0]).toMatch(/;beheizt_vor_ort;lichte_hoehe_bestaetigung;beheizt_bestaetigung;flaeche_vor_ort_m2;flaeche_vor_ort_status$/);
+    expect(c['raeume.csv']).toContain(';2,6;bestätigt;ja;bestaetigt;bestaetigt;;\r\n');
+    expect(c['raeume.csv']).toContain(';2,5;gemessen;;geaendert;;;\r\n');
     expect(zeilen('fenster.csv')[0]).toMatch(/;baujahr;fenster_plan_id$/);
     expect(c['fenster.csv']).toContain(';fk1;1;2-fach;;1070;1500;gemessen;;' + ZEIT + ';fenster;nein;1975;EH013-R02-F01\r\n');
     expect(zeilen('fenster_plan.csv')).toEqual([
@@ -366,10 +366,11 @@ describe('Einspielen mit geänderter Annahme', () => {
 });
 
 describe('Projekt aus 1.5 öffnen', () => {
-  it('neu lesen, wenn mit einer Version vor 1.6.0 gelesen', () => {
+  it('neu lesen, wenn mit einer Version vor 1.7.0 gelesen', () => {
     expect(neuLesenNoetig(undefined)).toBe(true);
     expect(neuLesenNoetig('1.5.0')).toBe(true);
-    expect(neuLesenNoetig('1.6.0')).toBe(false);
+    expect(neuLesenNoetig('1.6.0')).toBe(true); // projekt.erfassung seit 1.7.0
+    expect(neuLesenNoetig('1.7.0')).toBe(false);
     expect(neuLesenNoetig('1.10.0')).toBe(false);
     expect(neuLesenNoetig('2.0.0')).toBe(false);
   });

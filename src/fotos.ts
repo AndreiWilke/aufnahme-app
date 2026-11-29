@@ -88,6 +88,8 @@ export function pruefpunktKurz(einheit_id: string, id: string): string {
   return kurz(rest, 24) || 'P';
 }
 
+export type HzFotoRolle = 'Abgang' | 'Pumpe' | 'Mischer' | 'Strangregulierventil' | 'Differenzdruckregler';
+
 /** Präfix ohne laufende Nummer, z. B. EH010_Whg212_R03-Wohnraum_HK1_Ventil */
 export function fotoPraefix(
   a: EinheitAufnahme,
@@ -98,7 +100,7 @@ export function fotoPraefix(
     | { art: 'pruefpunkt'; id: string }
     | { art: 'raum'; raumNr: string; raumName: string }
     | { art: 'hz_punkt'; kurz: string }
-    | { art: 'hz_abgang'; nr: number; rolle: 'Abgang' | 'Pumpe' | 'Mischer' },
+    | { art: 'hz_abgang'; nr: number; rolle: HzFotoRolle },
 ): string {
   switch (ziel.art) {
     case 'hf':

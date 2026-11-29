@@ -116,8 +116,8 @@ describe('Nr. 7: „Gleicher Heizkörper nochmal“', () => {
     const hf = aufnahmeJson(p, [a], 'komplett', 'x', ZEIT).einheiten[0].raeume[2].heizflaechen;
     expect(hf.map((x) => x.kopie_von)).toEqual([null, h.hf_id]);
     const c = csvDateien(p, [a])['heizflaechen.csv'].split('\r\n');
-    expect(c[0]).toMatch(/;fotos;geaendert_am;kopie_von$/);
-    expect(c[2].endsWith(`;${h.hf_id}`)).toBe(true);
+    expect(c[0]).toMatch(/;fotos;geaendert_am;kopie_von;voreinstellbar$/);
+    expect(c[2].endsWith(`;${h.hf_id};`)).toBe(true);
   });
 });
 

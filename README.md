@@ -1,7 +1,7 @@
 # Aufnahme-App Heizkörper
 
-Offline-Web-App (PWA) für Safari auf dem iPad. Erfasst je Einheit und Raum Heizkörper, Ventile, Fenster und die
-Heizzentrale mit Fotos und liefert ein ZIP (JSON, CSV, Fotos) als Grundlage für Heizlast und hydraulischen
+Offline-Web-App (PWA) für Safari auf dem iPad. Erfasst je Einheit und Raum Heizkörper, Ventile, Fenster (je Projekt
+abschaltbar, `projekt.erfassung.fenster`) und die Heizzentrale mit Fotos und liefert ein ZIP (JSON, CSV, Fotos) als Grundlage für Heizlast und hydraulischen
 Abgleich. Kurzregeln: [`AGENTS.md`](AGENTS.md). Die Anforderungen (`UEBERGABE*.md`) enthalten Projektdaten und liegen nur lokal.
 
 ## Entwickeln

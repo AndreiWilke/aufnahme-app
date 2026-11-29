@@ -1,8 +1,11 @@
+import { useLayoutEffect, useState } from 'preact/hooks';
 import type { EinheitAufnahme, PlanEinheit } from '../model';
 import { STATUS_TEXT } from '../model';
-import { fotosDerEinheit, gehe, projektSchliessen, S } from '../store';
+import { fotosDerEinheit, gehe, projektSchliessen, projektScrollStelle, S } from '../store';
 import { hatUnexportierteAenderungen } from '../export';
-import { formatDatum, formatZeit } from '../util';
+import { formatDatum, formatZeit, isoJetzt } from '../util';
+import { offenerTag } from '../offen';
+import { hzFortschritt } from '../projekt';
 import { annahmenFortschritt } from '../annahmen';
 import { Hinweis, Kopf } from './common';
 import { AbendExport } from './abendexport';
@@ -37,6 +40,7 @@ export function einheitOeffnen(pe: PlanEinheit) {
 export function EinheitKarte(props: { pe: PlanEinheit; a: EinheitAufnahme }) {
   const { pe, a } = props;
   const f = fortschritt(a);
+  const hz = a.heizzentrale ? hzFortschritt(a.heizzentrale) : null;
   const fotos = fotosDerEinheit(a.einheit_id);
   const offenFotos = fotos.filter((x) => !x.exportiert_am).length;
   const unexp = hatUnexportierteAenderungen(a) || offenFotos > 0;
@@ -59,7 +63,7 @@ export function EinheitKarte(props: { pe: PlanEinheit; a: EinheitAufnahme }) {
       </div>
       <div class="karte-zeile">
         {pe.art === 'heizzentrale'
-          ? `${a.heizzentrale?.punkte.filter((p) => p.geaendert_am).length ?? 0}/${a.heizzentrale?.punkte.length ?? 0} Punkte · ${a.heizzentrale?.abgaenge.length ?? 0} Abgänge`
+          ? `${hz?.erfasst ?? 0}/${hz?.gesamt ?? 0} Punkte · ${a.heizzentrale?.abgaenge.length ?? 0} Heizkreise`
           : `Räume ${f.erledigt}/${f.gesamt} · ${f.hk} Heizflächen`}
         {f.ppGesamt > 0 && ` · Prüfpunkte ${f.ppErledigt}/${f.ppGesamt}`}
         {f.anGesamt > 0 && ` · Annahmen ${f.anGeprueft}/${f.anGesamt} geprüft`}{' '}
@@ -93,9 +97,16 @@ export function gruppiertNachTag(einheiten: PlanEinheit[]): [string, PlanEinheit
   return tage;
 }
 
+/** Von Hand auf- oder zugeklappte Tage, gilt bis zum Neustart der App (Schlüssel: Projekt und Tag). */
+const klappe = new Map<string, boolean>();
+
 export function ProjektSeite() {
   const p = S.projekt!;
   const tage = gruppiertNachTag(p.einheiten);
+  const offen = offenerTag(tage.map(([t]) => t), isoJetzt().slice(0, 10));
+  const [, neuZeichnen] = useState(0);
+  // Nach dem Aufbau der Seite an die Stelle zurück, an der man sie verlassen hat.
+  useLayoutEffect(() => window.scrollTo(0, projektScrollStelle()), []);
   return (
     <div>
       <Kopf
@@ -118,20 +129,35 @@ export function ProjektSeite() {
             const s = S.aufnahmen.get(e.einheit_id)?.status;
             return s === 'fertig' || s === 'nicht_angetroffen';
           }).length;
+          const schluessel = `${p.projekt_id}|${tag}`;
+          const auf = klappe.get(schluessel) ?? tag === offen;
           return (
             <section key={tag}>
               <h2 class="tag-titel">
-                {tag ? formatDatum(tag) : 'ohne Termin'}
-                <span class="tag-zaehler">
-                  {fertig}/{liste.length} erledigt
-                </span>
+                <button
+                  class="klapp-kopf"
+                  aria-expanded={auf}
+                  onClick={() => {
+                    klappe.set(schluessel, !auf);
+                    neuZeichnen((n) => n + 1);
+                  }}
+                >
+                  <span>
+                    {auf ? '▾' : '▸'} {tag ? formatDatum(tag) : 'ohne Termin'}
+                  </span>
+                  <span class="tag-zaehler">
+                    {fertig}/{liste.length} erledigt
+                  </span>
+                </button>
               </h2>
-              <div class="liste">
-                {liste.map((pe) => {
-                  const a = S.aufnahmen.get(pe.einheit_id);
-                  return a ? <EinheitKarte key={pe.einheit_id} pe={pe} a={a} /> : null;
-                })}
-              </div>
+              {auf && (
+                <div class="liste">
+                  {liste.map((pe) => {
+                    const a = S.aufnahmen.get(pe.einheit_id);
+                    return a ? <EinheitKarte key={pe.einheit_id} pe={pe} a={a} /> : null;
+                  })}
+                </div>
+              )}
             </section>
           );
         })}

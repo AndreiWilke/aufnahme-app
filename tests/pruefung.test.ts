@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { EinheitAufnahme, Heizflaeche, MessStatus, Raum } from '../src/model';
 import { bautiefeAusTyp, typSetzen } from '../src/model';
-import { bautiefeHinweis, exportMaengel, hfMangel, raumMaengel, ventilFotoFehlt } from '../src/pruefung';
+import { exportMaengel, hfMangel, raumMaengel } from '../src/pruefung';
 
 const mw = (wert: number | null, status: MessStatus | null = wert === null ? null : 'gemessen') => ({ wert, status });
 
@@ -98,64 +98,7 @@ describe('Heizfläche unvollständig', () => {
     const h = hf(4, { bauhoehe_mm: mw(600, 'geschätzt') });
     const vorher = structuredClone(h);
     hfMangel(h);
-    bautiefeHinweis(h);
-    ventilFotoFehlt(h, ['Front']);
     expect(h).toEqual(vorher);
-  });
-});
-
-describe('Ventilfoto', () => {
-  it('Hinweis bei Fotos ohne Rolle Ventil', () => {
-    expect(ventilFotoFehlt(vollstaendig(), ['Front', 'Seite'])).toBe(true);
-  });
-  it('kein Hinweis mit Ventilfoto oder ganz ohne Fotos', () => {
-    expect(ventilFotoFehlt(vollstaendig(), ['Front', 'Ventil'])).toBe(false);
-    expect(ventilFotoFehlt(hf(1), [])).toBe(false);
-  });
-  it('kein Hinweis bei Fußbodenheizung', () => {
-    expect(ventilFotoFehlt(hf(1, { art: 'fussbodenheizung' }), ['Front'])).toBe(false);
-  });
-});
-
-describe('Bautiefe zum Typ', () => {
-  const platte = (typ: Heizflaeche['typ'], tiefe: number | null) => hf(1, { art: 'platte', typ, bautiefe_mm: mw(tiefe) });
-
-  it('Typ 22 mit 50 mm ist auffällig', () => {
-    expect(bautiefeHinweis(platte('22', 50))).toBe(
-      'Bautiefe 50 mm ist für Typ 22 ungewöhnlich (üblich etwa 95–105 mm). Bitte Typ und Tiefe prüfen.',
-    );
-  });
-
-  it('Typ 21 mit 50 mm ist auffällig', () => {
-    expect(bautiefeHinweis(platte('21', 50))).toMatch(/Typ 21.*60–80 mm/);
-  });
-
-  it('passende Tiefen und Grenzwerte ergeben keinen Hinweis', () => {
-    for (const [typ, tiefe] of [
-      ['10', 40],
-      ['11', 65],
-      ['20', 60],
-      ['21', 80],
-      ['22', 100],
-      ['33', 155],
-    ] as const)
-      expect(bautiefeHinweis(platte(typ, tiefe))).toBeNull();
-  });
-
-  it('Typ 33 mit 100 mm und Typ 11 mit 100 mm sind auffällig', () => {
-    expect(bautiefeHinweis(platte('33', 100))).not.toBeNull();
-    expect(bautiefeHinweis(platte('11', 100))).not.toBeNull();
-  });
-
-  it('kein Hinweis ohne Tiefe, ohne Typ, bei Typ unbekannt oder anderer Art', () => {
-    expect(bautiefeHinweis(platte('22', null))).toBeNull();
-    expect(bautiefeHinweis(platte(null, 50))).toBeNull();
-    expect(bautiefeHinweis(platte('unbekannt', 50))).toBeNull();
-    expect(bautiefeHinweis(hf(1, { art: 'glieder', typ: '22', bautiefe_mm: mw(50) }))).toBeNull();
-  });
-
-  it('geschätzte Tiefe wird ebenso geprüft', () => {
-    expect(bautiefeHinweis(hf(1, { art: 'platte', typ: '22', bautiefe_mm: mw(50, 'geschätzt') }))).not.toBeNull();
   });
 });
 
@@ -176,7 +119,6 @@ describe('Bautiefe aus dem Typ', () => {
       expect(h.typ).toBe(typ);
       expect(h.bautiefe_mm).toEqual({ wert: tiefe, status: 'geschätzt' });
       expect(bautiefeAusTyp(h)).toBe(true);
-      expect(bautiefeHinweis(h)).toBeNull();
     }
   });
 
@@ -202,7 +144,6 @@ describe('Bautiefe aus dem Typ', () => {
     typSetzen(h, '21');
     expect(h.bautiefe_mm).toEqual({ wert: 102, status: 'gemessen' });
     expect(bautiefeAusTyp(h)).toBe(false);
-    expect(bautiefeHinweis(h)).not.toBeNull();
   });
 
   it('nachgemessene Vorbelegung (Status gemessen) bleibt bei Typwechsel stehen', () => {

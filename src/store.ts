@@ -4,7 +4,7 @@ import * as DB from './db';
 import type { EinheitAufnahme, FotoMeta, FotoRolle, PlanEinheit, Projekt } from './model';
 import { fotoVerarbeiten, naechsterDateiname } from './fotos';
 import { fotoHalter, fotosNachtragen, hatFotoname } from './fotoabgleich';
-import { neueAufnahme, projektdateiLesen, projektEinspielen, type EinspielErgebnis } from './projekt';
+import { heizzentraleErgaenzen, neueAufnahme, projektdateiLesen, projektEinspielen, type EinspielErgebnis } from './projekt';
 import { isoJetzt, uuid } from './util';
 import { fotoNichtExportiert, hatUnexportierteAenderungen } from './export';
 import {
@@ -147,7 +147,16 @@ async function ansichtLesen(): Promise<Ansicht | null> {
   }
 }
 
-export function gehe(r: Route): void {
+/** Scrollstelle der Projektseite, damit man nach einer Einheit an derselben Stelle weiterarbeitet. */
+let projektScroll = 0;
+export function projektScrollStelle(): number {
+  return projektScroll;
+}
+
+/** Seite wechseln. vonOben: Projektseite am Anfang zeigen (Export) statt an der letzten Stelle. */
+export function gehe(r: Route, vonOben = false): void {
+  if (S.route.name === 'projekt' && r.name !== 'projekt') projektScroll = window.scrollY || 0;
+  if (r.name === 'start' || vonOben) projektScroll = 0;
   S.route = r;
   ansichtMerken();
   window.scrollTo(0, 0);
@@ -226,7 +235,7 @@ export function ereignisseAnmelden(): void {
 }
 
 /** Ab dieser Version liest die App Felder der Projektdatei, die ältere Versionen übergangen haben. */
-const LESEN_SEIT = [1, 6, 0];
+const LESEN_SEIT = [1, 7, 0];
 
 /** true, wenn die Projektdatei mit einer älteren App-Version gelesen wurde, als LESEN_SEIT angibt. */
 export function neuLesenNoetig(gelesen_mit: string | undefined): boolean {
@@ -242,7 +251,7 @@ export async function projektOeffnen(projekt_id: string, navigieren = true): Pro
   const p = S.projekte.find((x) => x.projekt_id === projekt_id);
   if (!p) return;
   // Bis 1.4 gelesene Projektdateien kannten heizlast_w und pruefpunkte nicht, bis 1.5 keine Annahmen und keine
-  // Fenster laut Plan: einmal mit dieser Version neu lesen und wie eine neuere Fassung einspielen
+  // Fenster laut Plan, bis 1.6 nicht projekt.erfassung: einmal mit dieser Version neu lesen und wie eine neuere Fassung einspielen
   // (Aufnahmen und Bestätigungen bleiben erhalten).
   if (neuLesenNoetig(p.gelesen_mit) && p.objekt_roh) {
     let neu: Projekt | null = null;
@@ -271,6 +280,8 @@ export async function projektOeffnen(projekt_id: string, navigieren = true): Pro
       sichern(a);
     }
   }
+  // Abfragen der Heizzentrale, die eine ältere Version noch nicht kannte
+  for (const a of S.aufnahmen.values()) if (a.heizzentrale && heizzentraleErgaenzen(a.heizzentrale)) sichern(a);
   S.fotos = new Map(fotos.map((f) => [f.foto_id, f]));
   // Fotos, deren Dateiname nach einem Absturz in der Aufnahme fehlt, nachtragen
   for (const a of S.aufnahmen.values()) if (fotosNachtragen(a, fotos, isoJetzt())) sichern(a);
@@ -352,6 +363,11 @@ export function aendern(
   }
   sichern(a);
   melden();
+}
+
+/** Werden Fenster vor Ort erfasst? Standard ja; projekt.erfassung.fenster = false schaltet sie ab. */
+export function fensterErfassen(): boolean {
+  return S.projekt?.erfassung?.fenster !== false;
 }
 
 export function planEinheit(eid: string): PlanEinheit | undefined {

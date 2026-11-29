@@ -4,13 +4,14 @@ import type {
   EinheitAufnahme,
   FotoMeta,
   Heizflaeche,
+  HzAbgang,
   MessStatus,
   PlanEinheit,
   Projekt,
   Pruefpunkt,
   Raum,
 } from './model';
-import { APP_VERSION, HZ_PUNKTE, SCHEMA_VERSION } from './model';
+import { APP_VERSION, HZ_PUNKTE, HZ_PUNKTE_ALT, SCHEMA_VERSION } from './model';
 import { dateiZeit, isoJetzt, zeitVergleich } from './util';
 import { raumBestaetigung } from './annahmen';
 
@@ -49,9 +50,11 @@ function hfExport(h: Heizflaeche) {
     anschluss: h.anschluss,
     ventil: { ...h.ventil },
     lage: h.lage,
-    // Ohne Angabe gilt „nein“; ältere Aufnahmen mit Maßen gelten als „ja“. Fußbodenheizung: null.
+    // Seit 1.7.0 nicht mehr abgefragt: ohne Angabe null (bis 1.6.0 „nein“); Aufnahmen mit Maßen gelten als „ja“.
     nische_vorhanden:
-      h.art === 'fussbodenheizung' ? null : (h.nische_vorhanden ?? (h.nische_mm.breite !== null || h.nische_mm.hoehe !== null)),
+      h.art === 'fussbodenheizung'
+        ? null
+        : (h.nische_vorhanden ?? (h.nische_mm.breite !== null || h.nische_mm.hoehe !== null ? true : null)),
     nische_mm: {
       breite: h.nische_mm.breite,
       hoehe: h.nische_mm.hoehe,
@@ -60,6 +63,7 @@ function hfExport(h: Heizflaeche) {
     notiz: h.notiz,
     fotos: [...h.fotos],
     kopie_von: h.kopie_von ?? null,
+    voreinstellbar: h.voreinstellbar ?? null,
     geaendert_am: h.geaendert_am,
   };
 }
@@ -83,6 +87,28 @@ export function raumAnnahmenExport(r: Raum) {
       fenster_id: e.bestaetigung === 'geaendert' ? e.fenster_id : null,
       geaendert_am: e.geaendert_am,
     })),
+  };
+}
+
+// Ergänzungen 1.7.0
+export function flaecheVorOrtExport(r: Raum) {
+  return messwertExport(r.flaeche_vor_ort_m2 ?? { wert: null, status: null });
+}
+
+export function hzAbgangExport(g: HzAbgang) {
+  return {
+    abgang_id: g.abgang_id,
+    nr: g.nr,
+    bezeichnung: g.bezeichnung,
+    pumpe: g.pumpe,
+    mischer_stellantrieb: g.mischer_stellantrieb,
+    mischer: g.mischer ?? null,
+    pumpe_einstellung: g.pumpe_einstellung ?? '',
+    strangregulierventil: g.strangregulierventil ?? null,
+    differenzdruckregler: g.differenzdruckregler ?? null,
+    notiz: g.notiz,
+    fotos: [...g.fotos],
+    geaendert_am: g.geaendert_am,
   };
 }
 
@@ -141,6 +167,7 @@ export function einheitExport(a: EinheitAufnahme) {
       })),
       ...raumZusatz(r),
       ...raumAnnahmenExport(r),
+      flaeche_vor_ort_m2: flaecheVorOrtExport(r),
       geaendert_am: r.geaendert_am,
     })),
     heizzentrale: a.heizzentrale
@@ -150,7 +177,7 @@ export function einheitExport(a: EinheitAufnahme) {
             status: p.wert === null ? null : (p.status ?? 'gemessen'),
             fotos: [...p.fotos],
           })),
-          abgaenge: a.heizzentrale.abgaenge.map((g) => ({ ...g, fotos: [...g.fotos] })),
+          abgaenge: a.heizzentrale.abgaenge.map(hzAbgangExport),
           geaendert_am: a.heizzentrale.geaendert_am,
         }
       : null,
@@ -260,6 +287,7 @@ export function csvDateien(projekt: Projekt, aufnahmen: EinheitAufnahme[]): Reco
     for (const r of a.raeume) {
       const z = raumZusatz(r);
       const b = raumAnnahmenExport(r);
+      const fl = flaecheVorOrtExport(r);
       const pf = new Map((raumPlan.get(r.raum_id)?.fenster_plan ?? []).map((f) => [f.id, f]));
       for (const e of b.fenster_plan_bestaetigung) {
         const f = pf.get(e.id);
@@ -274,6 +302,7 @@ export function csvDateien(projekt: Projekt, aufnahmen: EinheitAufnahme[]): Reco
         r.im_plan_entfallen ?? false, r.notiz, r.geaendert_am,
         z.keine_heizflaeche, z.lichte_hoehe_m.wert, z.lichte_hoehe_m.status, z.beheizt_vor_ort,
         b.annahmen_bestaetigung.lichte_hoehe_m, b.annahmen_bestaetigung.beheizt,
+        fl.wert, fl.status,
       ]);
       for (const h0 of r.heizflaechen) {
         const h = hfExport(h0);
@@ -283,7 +312,7 @@ export function csvDateien(projekt: Projekt, aufnahmen: EinheitAufnahme[]): Reco
           h.bautiefe_mm.wert, h.bautiefe_mm.status, h.gliederzahl, h.anschluss,
           h.ventil.hersteller_text, h.ventil.voreinstellung_ablesbar, h.ventil.voreinstellung_wert, h.ventil.thermostatkopf,
           h.lage, h.nische_vorhanden, h.nische_mm.breite, h.nische_mm.hoehe, h.nische_mm.status, h.notiz, h.fotos.join(', '), h.geaendert_am,
-          h.kopie_von,
+          h.kopie_von, h.voreinstellbar,
         ]);
       }
       for (const f of r.fenster) {
@@ -298,14 +327,16 @@ export function csvDateien(projekt: Projekt, aufnahmen: EinheitAufnahme[]): Reco
       for (const p of a.heizzentrale.punkte) {
         const def = HZ_PUNKTE.find((d) => d.punkt_id === p.punkt_id);
         hz.push([
-          a.einheit_id, 'punkt', p.punkt_id, def?.bezeichnung ?? p.punkt_id, p.vorhanden, p.text, p.wert,
+          a.einheit_id, 'punkt', p.punkt_id, def?.bezeichnung ?? HZ_PUNKTE_ALT[p.punkt_id] ?? p.punkt_id, p.vorhanden, p.text, p.wert,
           p.wert === null ? null : (p.status ?? 'gemessen'), null, null, p.notiz, p.fotos.join(', '), p.geaendert_am,
+          null, null, null, null,
         ]);
       }
-      for (const g of a.heizzentrale.abgaenge) {
+      for (const g of a.heizzentrale.abgaenge.map(hzAbgangExport)) {
         hz.push([
           a.einheit_id, 'abgang', g.abgang_id, `Abgang ${g.nr}: ${g.bezeichnung}`, null, g.bezeichnung, null, null,
           g.pumpe, g.mischer_stellantrieb, g.notiz, g.fotos.join(', '), g.geaendert_am,
+          g.mischer, g.pumpe_einstellung, g.strangregulierventil, g.differenzdruckregler,
         ]);
       }
     }
@@ -323,14 +354,14 @@ export function csvDateien(projekt: Projekt, aufnahmen: EinheitAufnahme[]): Reco
       ['einheit_id', 'raum_id', 'nr', 'name', 'nutzung', 'flaeche_plan_m2', 'soll_temp_c', 'herkunft', 'zustand',
         'erledigt', 'anzahl_heizflaechen', 'anzahl_fenster', 'im_plan_entfallen', 'notiz', 'geaendert_am',
         'keine_heizflaeche', 'lichte_hoehe_m', 'lichte_hoehe_status', 'beheizt_vor_ort',
-        'lichte_hoehe_bestaetigung', 'beheizt_bestaetigung'],
+        'lichte_hoehe_bestaetigung', 'beheizt_bestaetigung', 'flaeche_vor_ort_m2', 'flaeche_vor_ort_status'],
       raeume,
     ),
     'heizflaechen.csv': csv(
       ['einheit_id', 'raum_id', 'raum_name', 'hf_id', 'nr', 'art', 'typ', 'bauhoehe_mm', 'bauhoehe_status',
         'baulaenge_mm', 'baulaenge_status', 'bautiefe_mm', 'bautiefe_status', 'gliederzahl', 'anschluss',
         'ventil_hersteller_text', 'ventil_voreinstellung_ablesbar', 'ventil_voreinstellung_wert', 'ventil_thermostatkopf',
-        'lage', 'nische_vorhanden', 'nische_breite_mm', 'nische_hoehe_mm', 'nische_status', 'notiz', 'fotos', 'geaendert_am', 'kopie_von'],
+        'lage', 'nische_vorhanden', 'nische_breite_mm', 'nische_hoehe_mm', 'nische_status', 'notiz', 'fotos', 'geaendert_am', 'kopie_von', 'voreinstellbar'],
       hf,
     ),
     'fenster.csv': csv(
@@ -340,7 +371,8 @@ export function csvDateien(projekt: Projekt, aufnahmen: EinheitAufnahme[]): Reco
     ),
     'heizzentrale.csv': csv(
       ['einheit_id', 'bereich', 'id', 'bezeichnung', 'vorhanden', 'text', 'wert', 'status', 'pumpe',
-        'mischer_stellantrieb', 'notiz', 'fotos', 'geaendert_am'],
+        'mischer_stellantrieb', 'notiz', 'fotos', 'geaendert_am',
+        'mischer', 'pumpe_einstellung', 'strangregulierventil', 'differenzdruckregler'],
       hz,
     ),
     'pruefpunkte.csv': csv(

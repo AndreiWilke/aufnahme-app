@@ -27,7 +27,7 @@ Die Felder aus Abschnitt 5 sind unverändert. Zusätzlich:
 | `einheiten[].im_plan_entfallen`, `raeume[].im_plan_entfallen` | Einheit/Raum in neuerer Projektdatei nicht mehr enthalten |
 | `fenster[].fenster_id` | eindeutige Zuordnung von Fotos und Änderungen |
 | `fenster[].masse_status` | Datenstatus für Breite/Höhe (jeder Messwert trägt einen Status, AGENTS.md) |
-| `heizflaechen[].nische_vorhanden` (seit 1.3.1) | `true`/`false`; ohne Angabe `false`, bei Fußbodenheizung `null`. Steht in `aufnahme.json` nach `lage` und in `heizflaechen.csv` als Spalte `nische_vorhanden` vor `nische_breite_mm`. Nötig, weil eine Nische ohne Maße sonst nicht von „keine Nische“ zu unterscheiden ist |
+| `heizflaechen[].nische_vorhanden` (seit 1.3.1) | `true`/`false`; ohne Angabe `null` (bis 1.6.0 `false`), bei Fußbodenheizung `null`. Steht in `aufnahme.json` nach `lage` und in `heizflaechen.csv` als Spalte `nische_vorhanden` vor `nische_breite_mm`. Nötig, weil eine Nische ohne Maße sonst nicht von „keine Nische“ zu unterscheiden ist |
 | `heizzentrale` | Struktur siehe unten (in Abschnitt 5 nur `null`) |
 
 ### Heizzentrale
@@ -45,7 +45,7 @@ Die Felder aus Abschnitt 5 sind unverändert. Zusätzlich:
   "geaendert_am": "…"
 }
 ```
-`punkt_id`: `verteiler`, `pumpen`, `regelgeraet`, `fernwaerme`, `innendurchmesser` (Wert in mm),
+`punkt_id` seit 1.7.0 siehe „Ergänzungen 1.7.0“. Bis 1.6.0: `verteiler`, `pumpen`, `regelgeraet`, `fernwaerme`, `innendurchmesser` (Wert in mm),
 `rohrmaterial`, `schlammabscheider`, `entlueftung`, `druckhaltung`, `strangventile` (Text = Fabrikat),
 `trinkwasser` (Text = Art, Wert = Speichergröße in Liter).
 
@@ -183,6 +183,53 @@ nichts als exportiert.
   Heizkörper nochmal“, sonst `null`. Die Kopie übernimmt keine Voreinstellung und keine Notiz; Maße behalten ihren Status.
 - „passt“ und „Raum wie angenommen“ überschreiben nie einen Wert mit Status `gemessen`. Weicht er von der Annahme ab, ist
   `bestaetigung = "geaendert"`, stimmt er überein, `bestaetigt` (Status bleibt `gemessen`).
+- `heizflaechen[].voreinstellbar` (vor `geaendert_am`; in `heizflaechen.csv` letzte Spalte): `ja`, `nein`, `unklar` oder
+  `null` (nicht beantwortet). „Gleicher Heizkörper nochmal“ übernimmt es nicht.
+- `raeume[].flaeche_vor_ort_m2` (vor `geaendert_am`): `{ wert, status }` in m²; in `raeume.csv` letzte Spalten
+  `flaeche_vor_ort_m2;flaeche_vor_ort_status`. Wird nur abgefragt, wenn `flaeche_plan_m2` fehlt.
+
+### Schlanke Erfassung
+- Projektdatei mit `projekt.erfassung.fenster = false`: `fenster` und `fenster_plan_bestaetigung` bleiben leer, die CSV-
+  Dateien enthalten nur die Kopfzeile. Leer heißt dann „nicht erfasst“, nicht „kein Fenster“.
+- Nicht mehr abgefragt, Felder und Spalten bleiben und sind `null` bzw. leer: `anschluss`, `ventil.hersteller_text`,
+  `ventil.thermostatkopf`, `lage`, `nische_vorhanden`, `nische_mm`, Fotos „Seite“ und „Weitere“. `nische_vorhanden` ist
+  ohne Angabe jetzt `null` (bis 1.6.0 `false`), damit „nicht erfasst“ nicht wie „keine Nische“ aussieht.
+- `lichte_hoehe_m` und `beheizt_vor_ort` je Raum nur, wenn die Projektdatei dort eine Annahme liefert.
+- `bautiefe_mm` wird nur bei `glieder` und `roehren` abgefragt. Bei `platte` kommt sie aus dem Typ (`geschätzt`).
+- Neue Heizfläche: Art, Typ und Bauhöhe sind vom letzten Heizkörper der Einheit vorbelegt, die Bauhöhe als `geschätzt`.
+  `gemessen` wird sie erst durch eine Eingabe.
+- Fußbodenheizung: nur Foto (Verteiler, Dateiname mit `_Front_`) und Notiz.
+- Prüfpunkt mit Annahme: `erledigt` folgt der Prüfung. Bei `geaendert` ist es `true`, sobald Antwort, Zahl, Notiz oder
+  Foto vorhanden ist (die unveränderte Vorbefüllung zählt nicht).
+
+### Heizzentrale
+Struktur wie bisher, Abfragen ersetzt. `punkt_id`:
+
+| `punkt_id` | Inhalt |
+|---|---|
+| `system` (neu) | `text`: `zweirohr`, `einrohr`, `unklar` oder leer |
+| `fernwaerme` | Foto Typenschild der Fernwärmestation |
+| `regelgeraet` | Foto Regler mit Heizkurve |
+| `vorlauf`, `ruecklauf`, `aussentemperatur` (neu) | `wert` in °C mit `status` |
+| `trinkwasser` | Foto (Info) |
+
+Punkte der bisherigen Checkliste bleiben nur in Aufnahmen, die mit einer älteren Version angelegt wurden. Jeder Punkt
+kann Fotos haben.
+
+`abgaenge[]` sind die Heizkreise (`bezeichnung` = Bezeichnung/versorgt). Neu, nach `mischer_stellantrieb`:
+
+| Feld | Werte |
+|---|---|
+| `mischer` | `ja`, `nein`, `unklar`, `null` |
+| `pumpe_einstellung` | Text, z. B. `Δp-v 4,5 m` |
+| `strangregulierventil` | `ja`, `nein`, `unklar`, `null` |
+| `differenzdruckregler` | `ja`, `nein`, `unklar`, `null` |
+
+`pumpe` und `mischer_stellantrieb` werden nicht mehr abgefragt (`null`). `heizzentrale.csv`, neue Spalten am Ende:
+`mischer;pumpe_einstellung;strangregulierventil;differenzdruckregler`. Fotos: `HZ_Abgang1_01.jpg`,
+`HZ_Abgang1_Pumpe_01.jpg`, `HZ_Abgang1_Mischer_01.jpg`, `HZ_Abgang1_Strangregulierventil_01.jpg`,
+`HZ_Abgang1_Differenzdruckregler_01.jpg`, `HZ_System_01.jpg`, `HZ_Vorlauf_01.jpg`, `HZ_Ruecklauf_01.jpg`,
+`HZ_Aussentemperatur_01.jpg`.
 
 ## Feste Schlüssel
 - `art`: `platte`, `glieder`, `roehren`, `bad`, `konvektor`, `fussbodenheizung`, `sonstiges`
@@ -196,7 +243,8 @@ nichts als exportiert.
 - Datenstatus Messwert: `gemessen`, `geschätzt` (wie in AGENTS.md geschrieben), seit 1.6.0 auch `bestätigt`
   (Annahme vor Ort bestätigt); ohne Wert `null`
 - `gliederzahl` nur bei `glieder` und `roehren`, sonst `null`
-- `antwort` (Prüfpunkt), `erneuert` (Fenster), `beheizt_vor_ort` (Raum): `ja`, `nein`, `unklar`
+- `antwort` (Prüfpunkt), `erneuert` (Fenster), `beheizt_vor_ort` (Raum), `voreinstellbar`
+  (Heizfläche), `mischer`, `strangregulierventil`, `differenzdruckregler` (Heizkreis): `ja`, `nein`, `unklar`
 - `art` (Fenster): `fenster`, `fenstertuer`, `ladenfront`, `dachfenster`
 - `bestaetigung` (Prüfpunkt, Raum-Annahmen): `bestaetigt`, `geaendert`, `unklar`; Fenster laut Plan zusätzlich
   `nicht_vorhanden`

@@ -5,6 +5,7 @@ import type {
   FensterArt,
   EinheitAufnahme,
   Heizzentrale,
+  HzPunkt,
   Nutzungsart,
   PlanEinheit,
   PlanAnnahme,
@@ -204,6 +205,7 @@ function raumLesen(
   nutzungen: Nutzungsart[],
   warnungen: string[],
   fensterIds: Set<string>,
+  mitFenster: boolean,
 ): PlanRaum {
   const nrRoh = str(r, 'nr', 'raum_nr', 'nummer');
   const nr = nrRoh ? nrRoh.padStart(2, '0') : String(index + 1).padStart(2, '0');
@@ -223,7 +225,8 @@ function raumLesen(
   const quelle = str(r, 'quelle');
   const heizlast = num(r, 'heizlast_w');
   const annahmen = raumAnnahmenLesen(r['annahmen'], raum_id, warnungen);
-  const fenster_plan = arr(r, 'fenster_plan')
+  // Werden vor Ort keine Fenster erfasst, gibt es auch keine Fenster laut Plan zu prüfen.
+  const fenster_plan = (mitFenster ? arr(r, 'fenster_plan') : [])
     .filter(istObj)
     .map((o) => fensterPlanLesen(o, raum_id, fensterIds, warnungen))
     .filter((x): x is PlanFenster => x !== null);
@@ -294,6 +297,7 @@ export function projektdateiLesen(roh: unknown): Projekt {
     throw new ProjektdateiFehler('„projekt.id“ darf nur Buchstaben, Ziffern, - und _ enthalten.');
   if (roh['schema_version'] !== undefined && roh['schema_version'] !== 1)
     warnungen.push(`Unbekannte schema_version „${String(roh['schema_version'])}“ (erwartet: 1).`);
+  const erfassung = istObj(meta['erfassung']) ? { fenster: meta['erfassung']['fenster'] !== false } : undefined;
   const nutzungsarten = nutzungsartenLesen(roh['nutzungsarten'] ?? roh['nutzungen']);
   const einheitenRoh = arr(roh, 'einheiten', 'units');
   if (einheitenRoh.length === 0) throw new ProjektdateiFehler('Die Projektdatei enthält keine Einheiten.');
@@ -316,7 +320,7 @@ export function projektdateiLesen(roh: unknown): Projekt {
     const raeume = arr(e, 'raeume', 'räume', 'rooms')
       .filter(istObj)
       .map((r, j) => {
-        const pr = raumLesen(r, einheit_id, j, nutzungsarten, warnungen, fensterIds);
+        const pr = raumLesen(r, einheit_id, j, nutzungsarten, warnungen, fensterIds, erfassung?.fenster !== false);
         // Raum-IDs müssen im ganzen Projekt eindeutig sein (Schlüssel für das Einspielen und den Export).
         if (raumIds.has(pr.raum_id))
           throw new ProjektdateiFehler(`Einheit „${einheit_id}“: Raum „${pr.raum_id}“ kommt doppelt vor.`);
@@ -358,27 +362,38 @@ export function projektdateiLesen(roh: unknown): Projekt {
     objekt_roh: roh,
     importiert_am: isoJetzt(),
     hinweis: str(meta, 'hinweis') || str(roh, 'hinweis'),
+    ...(erfassung ? { erfassung } : {}),
     stand: str(meta, 'stand'),
     warnungen,
     gelesen_mit: APP_VERSION,
   };
 }
 
+function neuerHzPunkt(punkt_id: string): HzPunkt {
+  return { punkt_id, vorhanden: null, text: '', wert: null, status: null, notiz: '', fotos: [], geaendert_am: null };
+}
+
 export function neueHeizzentrale(): Heizzentrale {
-  return {
-    punkte: HZ_PUNKTE.map((p) => ({
-      punkt_id: p.punkt_id,
-      vorhanden: null,
-      text: '',
-      wert: null,
-      status: null,
-      notiz: '',
-      fotos: [],
-      geaendert_am: null,
-    })),
-    abgaenge: [],
-    geaendert_am: null,
-  };
+  return { punkte: HZ_PUNKTE.map((p) => neuerHzPunkt(p.punkt_id)), abgaenge: [], geaendert_am: null };
+}
+
+/** Ergänzt Abfragen, die es beim Anlegen der Aufnahme noch nicht gab. Vorhandenes bleibt unverändert. true: ergänzt. */
+export function heizzentraleErgaenzen(hz: Heizzentrale): boolean {
+  const da = new Set(hz.punkte.map((p) => p.punkt_id));
+  const neu = HZ_PUNKTE.filter((d) => !da.has(d.punkt_id)).map((d) => neuerHzPunkt(d.punkt_id));
+  hz.punkte.push(...neu);
+  return neu.length > 0;
+}
+
+/** Erfasste und gesamte Abfragen der Heizzentrale (ohne Heizkreise). */
+export function hzFortschritt(hz: Heizzentrale): { erfasst: number; gesamt: number } {
+  const erfasst = HZ_PUNKTE.filter((d) => hz.punkte.some((p) => p.punkt_id === d.punkt_id && hzErfasst(p))).length;
+  return { erfasst, gesamt: HZ_PUNKTE.length };
+}
+
+/** Angabe oder Foto vorhanden (ein wieder geleertes Feld zählt nicht). */
+export function hzErfasst(p: HzPunkt): boolean {
+  return p.text.trim() !== '' || p.wert !== null || p.fotos.length > 0;
 }
 
 function raumAusPlan(p: PlanRaum): Raum {
@@ -463,6 +478,7 @@ export function raumHatAufnahmen(r: Raum): boolean {
     r.keine_heizflaeche === true ||
     (r.beheizt_vor_ort ?? null) !== null ||
     (r.lichte_hoehe_m?.wert ?? null) !== null ||
+    (r.flaeche_vor_ort_m2?.wert ?? null) !== null ||
     raumHatPruefung(r) ||
     r.geaendert_am !== null
   );
