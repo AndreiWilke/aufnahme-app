@@ -1,55 +1,94 @@
 import { useEffect, useState } from 'preact/hooks';
 import { APP_VERSION } from '../model';
 import { gehe, projektEntfernen, S, unexportierteEinheiten, unexportierteFotos } from '../store';
+import { hatUngespeichertes } from '../sicherung';
+import { istHomeBildschirm, persistAnfordern, platzMessen } from '../speicher';
+import { neueVersionDa, neueVersionSuchen, neueVersionUebernehmen } from '../update';
 import { formatBytes, formatZeit } from '../util';
 import { Hinweis, Kopf } from './common';
 import { DateiLaden } from './start';
 import { lasttestErzeugen, LASTTEST_ID } from '../lasttest';
 
-/** Sucht eine neue Version, schaltet sie sofort scharf und lädt die App neu. */
-async function updateHolen(): Promise<void> {
-  const reg = await navigator.serviceWorker?.getRegistration();
-  if (!reg) return location.reload();
-  await reg.update();
-  const neu = reg.waiting ?? reg.installing;
-  if (!neu) return location.reload();
-  let fertig = false;
-  const neuLaden = () => {
-    if (fertig) return;
-    fertig = true;
-    location.reload();
+/** Updates nur auf Knopfdruck, nie solange etwas ungespeichert ist. */
+function UpdateBlock() {
+  const [da, setDa] = useState(false);
+  const [laeuft, setLaeuft] = useState<string | null>(null);
+  const [meldung, setMeldung] = useState<{ text: string; fehler: boolean } | null>(null);
+  useEffect(() => {
+    neueVersionDa().then(setDa, () => undefined);
+  }, []);
+  const offen = hatUngespeichertes() || S.fotosInArbeit > 0;
+  const tun = async (text: string, fn: () => Promise<void>) => {
+    setLaeuft(text);
+    setMeldung(null);
+    try {
+      await fn();
+    } catch (e) {
+      setMeldung({ text: `Nicht möglich (Internet vorhanden?): ${(e as Error).message}`, fehler: true });
+    } finally {
+      setLaeuft(null);
+    }
   };
-  navigator.serviceWorker.addEventListener('controllerchange', neuLaden);
-  const scharf = () => neu.postMessage('skipWaiting');
-  if (neu.state === 'installed') scharf();
-  else
-    neu.addEventListener('statechange', () => {
-      if (neu.state === 'installed') scharf();
-      if (neu.state === 'redundant') neuLaden();
-    });
-  setTimeout(neuLaden, 20000);
+  return (
+    <div class="block">
+      <h3>App</h3>
+      <div>Version {APP_VERSION}</div>
+      {meldung && <Hinweis art={meldung.fehler ? 'fehler' : 'info'}>{meldung.text}</Hinweis>}
+      {da && <Hinweis art="warn">Neue Version verfügbar. Sie wird erst mit dem Knopf benutzt. Nicht während einer Begehung.</Hinweis>}
+      {offen ? (
+        <Hinweis art="warn">Es ist noch nicht alles gespeichert. Aktualisieren ist erst danach möglich.</Hinweis>
+      ) : da ? (
+        <button
+          class="knopf"
+          disabled={!!laeuft}
+          onClick={() =>
+            void tun('Wird geladen …', async () => {
+              if (hatUngespeichertes() || S.fotosInArbeit > 0) throw new Error('Es wird noch gespeichert.');
+              await neueVersionUebernehmen();
+            })
+          }
+        >
+          {laeuft ?? 'Neue Version laden'}
+        </button>
+      ) : (
+        <button
+          class="knopf"
+          disabled={!!laeuft}
+          onClick={() =>
+            void tun('Sucht …', async () => {
+              const neu = await neueVersionSuchen();
+              setDa(neu);
+              if (!neu) setMeldung({ text: 'Keine neue Version gefunden.', fehler: false });
+            })
+          }
+        >
+          {laeuft ?? 'Nach neuer Version suchen'}
+        </button>
+      )}
+      <div class="feld-hinweis">Suchen braucht Internet. Aufnahmen und Fotos bleiben erhalten.</div>
+    </div>
+  );
 }
 
 export function EinstellungenSeite() {
-  const [speicher, setSpeicher] = useState<{ belegt: number; frei: number } | null>(null);
-  const [persist, setPersist] = useState<boolean | null>(S.persistiert);
+  const [speicher, setSpeicher] = useState<{ belegt: number | null; gesamt: number | null } | null>(null);
   const [meldung, setMeldung] = useState<{ text: string; fehler: boolean } | null>(null);
   const [last, setLast] = useState<string | null>(null);
-  const [update, setUpdate] = useState(false);
 
   const messen = async () => {
-    if (navigator.storage?.estimate) {
-      const e = await navigator.storage.estimate();
-      setSpeicher({ belegt: e.usage ?? 0, frei: e.quota ?? 0 });
-    }
-    if (navigator.storage?.persisted) setPersist(await navigator.storage.persisted());
+    const [platz, persistent] = await Promise.all([platzMessen(), navigator.storage?.persisted ? navigator.storage.persisted() : null]);
+    S.speicher = { ...platz, persistent };
+    setSpeicher({ belegt: platz.belegt, gesamt: platz.gesamt });
   };
   useEffect(() => {
     void messen();
   }, []);
 
   const p = S.projekt;
-  const standalone = window.matchMedia('(display-mode: standalone)').matches || (navigator as unknown as { standalone?: boolean }).standalone === true;
+  const persist = S.speicher.persistent;
+  // Nur für Tests: Adresse mit ?lasttest öffnen
+  const lasttest = new URLSearchParams(location.search).has('lasttest');
+  const bytes = (n: number | null | undefined) => (n === undefined ? '…' : n === null ? 'unbekannt' : formatBytes(n));
 
   return (
     <div>
@@ -59,18 +98,19 @@ export function EinstellungenSeite() {
 
         <div class="block">
           <h3>Speicher</h3>
-          <div>Belegt: {speicher ? formatBytes(speicher.belegt) : '…'}</div>
-          <div>Verfügbar für die App: {speicher ? formatBytes(speicher.frei) : '…'}</div>
+          <div>Belegt: {bytes(speicher?.belegt)}</div>
+          <div>Verfügbar für die App: {bytes(speicher?.gesamt)}</div>
+          <div>Davon frei: {bytes(speicher ? S.speicher.frei : undefined)}</div>
           <div>
             Dauerhafter Speicher:{' '}
             {persist === null ? 'unbekannt' : persist ? <strong class="ok-text">gewährt</strong> : <strong class="warn-text">nicht gewährt</strong>}
           </div>
-          <div>Als Home-Bildschirm-App gestartet: {standalone ? 'ja' : <strong class="warn-text">nein</strong>}</div>
+          <div>Als Home-Bildschirm-App gestartet: {istHomeBildschirm() ? 'ja' : <strong class="warn-text">nein</strong>}</div>
           {!persist && (
             <button
               class="knopf"
               onClick={async () => {
-                if (navigator.storage?.persist) S.persistiert = await navigator.storage.persist();
+                await persistAnfordern();
                 await messen();
               }}
             >
@@ -82,6 +122,18 @@ export function EinstellungenSeite() {
             das Risiko gering. Die Sicherung ist trotzdem immer der Export.
           </Hinweis>
         </div>
+
+        {p && (
+          <div class="block">
+            <h3>Weitere Exporte</h3>
+            <div class="feld-hinweis">
+              Je Einheit, je Begehungstag oder komplett. Der normale Export am Abend ist der große Knopf auf der Projektseite.
+            </div>
+            <button class="knopf" onClick={() => gehe({ name: 'export' })}>
+              Weitere Exporte
+            </button>
+          </div>
+        )}
 
         {p && (
           <div class="block">
@@ -107,7 +159,11 @@ export function EinstellungenSeite() {
                   setMeldung({ text: 'Nicht gelöscht.', fehler: false });
                   return;
                 }
-                await projektEntfernen(p.projekt_id);
+                try {
+                  await projektEntfernen(p.projekt_id);
+                } catch (err) {
+                  setMeldung({ text: `Nicht gelöscht: ${(err as Error).message}`, fehler: true });
+                }
               }}
             >
               Projekt von diesem Gerät löschen
@@ -115,56 +171,39 @@ export function EinstellungenSeite() {
           </div>
         )}
 
-        <div class="block">
-          <h3>Last-Test</h3>
-          <div class="feld-hinweis">
-            Legt ein eigenes Testprojekt „{LASTTEST_ID}“ mit 10 Einheiten und 300 Testfotos an. Dauert einige Minuten. Danach Export je Einheit
-            prüfen und das Testprojekt wieder löschen.
+        {lasttest && (
+          <div class="block">
+            <h3>Last-Test</h3>
+            <div class="feld-hinweis">
+              Legt ein eigenes Testprojekt „{LASTTEST_ID}“ mit 10 Einheiten und 300 Testfotos an. Dauert einige Minuten. Danach Export
+              prüfen und das Testprojekt wieder löschen.
+            </div>
+            <button
+              class="knopf"
+              disabled={!!last}
+              onClick={async () => {
+                if (S.projekte.some((x) => x.projekt_id === LASTTEST_ID)) {
+                  setMeldung({ text: 'Testprojekt existiert schon. Bitte zuerst löschen.', fehler: true });
+                  return;
+                }
+                const t0 = Date.now();
+                try {
+                  await lasttestErzeugen(300, (n) => setLast(`${n} / 300 Fotos`));
+                  setMeldung({ text: `300 Testfotos in ${Math.round((Date.now() - t0) / 1000)} s erzeugt.`, fehler: false });
+                } catch (e) {
+                  setMeldung({ text: `Last-Test abgebrochen: ${(e as Error).message}`, fehler: true });
+                } finally {
+                  setLast(null);
+                  void messen();
+                }
+              }}
+            >
+              {last ?? '300 Testfotos erzeugen'}
+            </button>
           </div>
-          <button
-            class="knopf"
-            disabled={!!last}
-            onClick={async () => {
-              if (S.projekte.some((x) => x.projekt_id === LASTTEST_ID)) {
-                setMeldung({ text: 'Testprojekt existiert schon. Bitte zuerst löschen.', fehler: true });
-                return;
-              }
-              const t0 = Date.now();
-              try {
-                await lasttestErzeugen(300, (n) => setLast(`${n} / 300 Fotos`));
-                setMeldung({ text: `300 Testfotos in ${Math.round((Date.now() - t0) / 1000)} s erzeugt.`, fehler: false });
-              } catch (e) {
-                setMeldung({ text: `Last-Test abgebrochen: ${(e as Error).message}`, fehler: true });
-              } finally {
-                setLast(null);
-                void messen();
-              }
-            }}
-          >
-            {last ?? '300 Testfotos erzeugen'}
-          </button>
-        </div>
+        )}
 
-        <div class="block">
-          <h3>App</h3>
-          <div>Version {APP_VERSION}</div>
-          <button
-            class="knopf"
-            disabled={update}
-            onClick={async () => {
-              setUpdate(true);
-              try {
-                await updateHolen();
-              } catch (e) {
-                setMeldung({ text: `Update nicht möglich (Internet vorhanden?): ${(e as Error).message}`, fehler: true });
-                setUpdate(false);
-              }
-            }}
-          >
-            {update ? 'Prüft …' : 'Neue Version laden'}
-          </button>
-          <div class="feld-hinweis">Braucht Internet. Aufnahmen und Fotos bleiben erhalten.</div>
-        </div>
+        <UpdateBlock />
       </main>
     </div>
   );

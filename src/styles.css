@@ -138,6 +138,53 @@ h3 {
   border-color: var(--gruen-dunkel);
 }
 
+.kopf-warnung {
+  flex-basis: 100%;
+  background: #fde68a;
+  color: #3f2d00;
+  font-weight: 700;
+  font-size: 16px;
+  padding: 8px 12px;
+  border-radius: 8px;
+}
+
+.kopf-fehler.zeile,
+.kopf-warnung.zeile {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.balken-klein {
+  font-weight: 400;
+  font-size: 15px;
+}
+
+.balken-knoepfe {
+  display: flex;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+.balken-knopf {
+  min-height: 48px;
+  min-width: 48px;
+  padding: 0 14px;
+  border-radius: var(--radius);
+  border: 2px solid currentColor;
+  background: transparent;
+  font-weight: 700;
+}
+
+.sperrseite {
+  padding-top: calc(40px + env(safe-area-inset-top));
+}
+
+.abendexport .knopf.gross {
+  width: 100%;
+}
+
 .kopf-fehler {
   flex-basis: 100%;
   background: var(--rot);

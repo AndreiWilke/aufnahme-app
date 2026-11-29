@@ -174,7 +174,7 @@ export function HfSeite(props: { eid: string; rid: string; hfid: string }) {
                 onAendern={(n) =>
                   set((x) => {
                     x.nische_mm.breite = n;
-                    x.nische_mm.status = x.nische_mm.breite === null && x.nische_mm.hoehe === null ? null : (x.nische_mm.status ?? 'gemessen');
+                    if (n !== null) x.nische_mm.status ??= 'gemessen';
                   })
                 }
               />
@@ -187,7 +187,7 @@ export function HfSeite(props: { eid: string; rid: string; hfid: string }) {
                 onAendern={(n) =>
                   set((x) => {
                     x.nische_mm.hoehe = n;
-                    x.nische_mm.status = x.nische_mm.breite === null && x.nische_mm.hoehe === null ? null : (x.nische_mm.status ?? 'gemessen');
+                    if (n !== null) x.nische_mm.status ??= 'gemessen';
                   })
                 }
               />

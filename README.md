@@ -9,7 +9,7 @@ Abgleich. Kurzregeln: [`AGENTS.md`](AGENTS.md). Die Anforderungen (`UEBERGABE*.m
 ```bash
 npm install
 npm run dev        # Entwicklungsserver (ohne Service Worker)
-npm test           # Tests (Import, Projektdatei-Format, Einspielen, CSV, ZIP, Ergänzungen 1.5.0 und 1.6.0)
+npm test           # Tests (Import, Projektdatei-Format, Einspielen, CSV, ZIP, Ergänzungen, Datensicherheit 1.7.0)
 npm run build      # Build nach dist/ inkl. Service Worker
 npm run preview    # gebaute App lokal ansehen
 ```
@@ -49,10 +49,21 @@ leert danach den CloudFront-Cache für diese Dateien.
 1. Adresse in **Safari** öffnen (nicht in Chrome, sonst kein Home-Bildschirm-Betrieb mit Offline-Speicher).
 2. Teilen-Symbol → „Zum Home-Bildschirm“.
 3. App vom Home-Bildschirm starten. Ab jetzt funktioniert sie auch im Flugmodus.
-4. Updates: App mit Netz öffnen, in den Einstellungen „Neu laden“ tippen (ggf. zweimal).
+4. Updates: App mit Netz öffnen, Einstellungen → „Nach neuer Version suchen“, dann „Neue Version laden“. Ohne diesen
+   Knopf bleibt die laufende Version, auch nach dem Beenden der App (seit 1.7.0).
 
 Wichtig: Die Home-Bildschirm-App und Safari haben **getrennte Speicher**. Aufnahmen immer in der
 Home-Bildschirm-App machen.
+
+## Datensicherheit (seit 1.7.0)
+- Jede Eingabe wird sofort in IndexedDB geschrieben. Bricht die Verbindung ab (iPad gesperrt), wird neu geöffnet und
+  wiederholt (`src/db.ts`). Was nicht gespeichert werden konnte, wird alle 3 s und beim Verlassen der App
+  nachgespeichert (`src/sicherung.ts`); der rote Balken bleibt, bis alles gespeichert ist.
+- Fotos: erst Bild und Metadaten, dann der Dateiname in der Aufnahme. Unter 1 GB frei Warnung, unter 300 MB keine Fotos.
+- Nach Neustart öffnet die App die letzte Ansicht (Einheit, Raum, Heizfläche).
+- Nur ein Fenster: Ein zweites zeigt einen Hinweis und wartet.
+- Gelber Balken: nicht vom Home-Bildschirm gestartet, Speicher nicht dauerhaft, weniger als 2 GB frei.
+- Last-Test nur mit Adresszusatz `?lasttest` (Einstellungen).
 
 ## Projektdatei
 Format siehe [`docs/projektdatei.md`](docs/projektdatei.md). Beispiel: [`data/beispiel.objekt.json`](data/beispiel.objekt.json).

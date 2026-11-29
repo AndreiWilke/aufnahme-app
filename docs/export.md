@@ -1,7 +1,8 @@
 # Export (Schnittstelle zu Claude)
 
-ZIP über „Teilen → In Dateien sichern“ (Fallback: Herunterladen). Exportierbar je Einheit, je Begehungstag oder
-für das ganze Projekt, jeweils „neu seit letztem Export“ (delta) oder „komplett“.
+ZIP über „Teilen → In Dateien sichern“ (Fallback: Herunterladen). Normalfall seit 1.7.0: Projektseite, „Export (alles
+seit dem letzten Export)“ in Teilen, siehe „Ergänzungen 1.7.0“. Daneben (Einstellungen → Weitere Exporte) je Einheit,
+je Begehungstag oder für das ganze Projekt, jeweils „neu seit letztem Export“ (delta) oder „komplett“.
 
 ## Inhalt
 - `aufnahme.json` – Schema aus UEBERGABE.md Abschnitt 5 (`schema_version: 1`)
@@ -157,6 +158,31 @@ geändert (Text, Wert oder Einheit; beim Fenster Typ, Maße, Anzahl oder Bestand
 zurückgesetzt, ein aus der Annahme übernommener Wert geleert und der Punkt in der App als „Annahme geändert, neu
 prüfen“ markiert. „ändern“ und „unklar“ bleiben mit den eingegebenen Werten. Ändert sich nur der Status oder die
 Quelle der Annahme, bleibt „passt“ bestehen. Ein entfallenes Plan-Fenster bleibt nur mit Prüfung im Export.
+
+## Ergänzungen 1.7.0
+Nur ergänzt, `schema_version` bleibt 1.
+
+### Export in Teilen
+- Delta über alle Einheiten, Fotos der Reihe nach auf ZIP-Teile verteilt, je Teil höchstens ca. 100 MB.
+- **Jeder Teil enthält `aufnahme.json` und alle CSV-Dateien vollständig** (alle Einheiten des Exports, Stand beim Bauen
+  des Teils). Zum Auswerten die JSON/CSV des Teils mit der höchsten Nummer nehmen, Fotos aus allen Teilen.
+- `aufnahme.json`: `export_teil: { "nr": 1, "von": 3 }` nach `export_umfang` (nur beim Export in Teilen).
+- Dateiname: `Aufnahme_<projekt-id>_<JJJJ-MM-TT_HHMM>_delta_alle_Teil1von3.zip`; alle Teile tragen dieselbe Zeit. Ein
+  zweiter Export in derselben Minute heißt `…_alle-2_Teil1von1.zip`.
+- Erst nach erfolgreichem Teilen gelten die Fotos dieses Teils und die Einheiten als exportiert. „Exportiert“ heißt, dass
+  der Teilen-Dialog abgeschlossen wurde, nicht, dass die Datei in OneDrive angekommen ist.
+- Unlesbare Fotos werden gemeldet, nicht als exportiert markiert und verhindern den Export nicht.
+- Eine Änderung in derselben Sekunde wie der Export gilt als nicht exportiert.
+
+### Sicherung ohne Fotos
+`Aufnahme_<projekt-id>_<JJJJ-MM-TT_HHMM>_komplett_alle_Sicherung-ohne-Fotos.zip`: JSON und CSV aller Einheiten. Markiert
+nichts als exportiert.
+
+### Felder
+- `heizflaechen[].kopie_von` (vor `geaendert_am`; in `heizflaechen.csv` letzte Spalte): `hf_id` der Vorlage bei „Gleicher
+  Heizkörper nochmal“, sonst `null`. Die Kopie übernimmt keine Voreinstellung und keine Notiz; Maße behalten ihren Status.
+- „passt“ und „Raum wie angenommen“ überschreiben nie einen Wert mit Status `gemessen`. Weicht er von der Annahme ab, ist
+  `bestaetigung = "geaendert"`, stimmt er überein, `bestaetigt` (Status bleibt `gemessen`).
 
 ## Feste Schlüssel
 - `art`: `platte`, `glieder`, `roehren`, `bad`, `konvektor`, `fussbodenheizung`, `sonstiges`

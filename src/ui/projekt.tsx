@@ -5,6 +5,7 @@ import { hatUnexportierteAenderungen } from '../export';
 import { formatDatum, formatZeit } from '../util';
 import { annahmenFortschritt } from '../annahmen';
 import { Hinweis, Kopf } from './common';
+import { AbendExport } from './abendexport';
 
 export function fortschritt(a: EinheitAufnahme) {
   const vorhanden = a.raeume.filter((r) => r.zustand === 'vorhanden');
@@ -104,6 +105,7 @@ export function ProjektSeite() {
         rechts={<button class="kopf-knopf" onClick={() => gehe({ name: 'einstellungen' })}>⚙︎</button>}
       />
       <main class="inhalt">
+        <AbendExport />
         {(p.warnungen?.length ?? 0) > 0 && (
           <Hinweis art="warn">
             Projektdatei mit {p.warnungen!.length} Warnungen geladen: {p.warnungen!.slice(0, 3).join(' ')}

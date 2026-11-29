@@ -1,9 +1,75 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { FotoMeta, MessStatus, Messwert } from '../model';
-import { fotoAufnehmen, fotosEntfernen, gehe, S, thumbUrl, unexportierteFotos, unexportierteEinheiten, type FotoZiel } from '../store';
+import {
+  fotoAufnehmen,
+  fotoGesperrt,
+  fotosEntfernen,
+  gehe,
+  meldungWeg,
+  meldungZeigen,
+  S,
+  thumbUrl,
+  unexportierteFotos,
+  unexportierteEinheiten,
+  type FotoZiel,
+} from '../store';
 import { fotoBlobLaden } from '../db';
-import { zahlOderNull } from '../util';
+import { mitStatus, zahlOderNull } from '../util';
+import { nachspeichern, ungespeicherteNamen, vorgaengeVerwerfen } from '../sicherung';
+import { istHomeBildschirm, speicherWarnungen } from '../speicher';
+
+/** Roter Balken: bleibt, bis alles gespeichert ist. Darunter Meldungen und (Start, Projekt) der gelbe Speicherbalken. */
+function Balken() {
+  const offen = ungespeicherteNamen();
+  const fotos = offen.filter((o) => o.foto);
+  const grund = offen.find((o) => o.fehler)?.fehler;
+  const warnungen = S.route.name === 'start' || S.route.name === 'projekt' || !S.projekt ? speicherWarnungen(S.speicher, istHomeBildschirm()) : [];
+  return (
+    <>
+      {offen.length > 0 && (
+        <div class="kopf-fehler" role="alert">
+          <div>
+            Nicht gespeichert: {offen.slice(0, 4).map((o) => o.name).join(', ')}
+            {offen.length > 4 && ` und ${offen.length - 4} weitere`}
+            {grund && ` (${grund})`}
+          </div>
+          <div class="balken-klein">App nicht schließen. Sie versucht es alle paar Sekunden erneut.</div>
+          <div class="balken-knoepfe">
+            <button class="balken-knopf" onClick={() => nachspeichern()}>
+              Jetzt speichern
+            </button>
+            {fotos.some((f) => f.fehler) && (
+              <button
+                class="balken-knopf"
+                onClick={() => {
+                  if (confirm(`${fotos.length} nicht gespeicherte Fotos endgültig aufgeben? Sie sind dann verloren.`)) vorgaengeVerwerfen();
+                }}
+              >
+                Fotos aufgeben
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+      {S.meldungen.map((m) => (
+        <div key={m.id} class={m.art === 'fehler' ? 'kopf-fehler zeile' : 'kopf-warnung zeile'} role="alert">
+          <span>{m.text}</span>
+          <button class="balken-knopf" onClick={() => meldungWeg(m.id)}>
+            OK
+          </button>
+        </div>
+      ))}
+      {warnungen.length > 0 && (
+        <div class="kopf-warnung">
+          {warnungen.map((w) => (
+            <div key={w}>⚠ {w}</div>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
 
 // ---------------- Kopfzeile ----------------
 
@@ -27,7 +93,7 @@ export function Kopf(props: { titel: string; unter?: string; zurueck?: () => voi
       {S.projekt && (
         <button
           class={`kopf-status ${fotos + einheiten > 0 ? 'warn' : 'ok'}`}
-          onClick={() => gehe({ name: 'export' })}
+          onClick={() => gehe({ name: 'projekt' })}
           title="Export"
         >
           {fotos + einheiten === 0
@@ -37,7 +103,7 @@ export function Kopf(props: { titel: string; unter?: string; zurueck?: () => voi
               : `${einheiten} Einheiten nicht exportiert`}
         </button>
       )}
-      {S.speicherFehler && <div class="kopf-fehler">{S.speicherFehler}</div>}
+      <Balken />
     </header>
   );
 }
@@ -98,6 +164,10 @@ export function TextFeld(props: {
   platzhalter?: string;
   mehrzeilig?: boolean;
 }) {
+  // Jede Eingabe wird sofort gespeichert. Beim Verlassen nur, falls ein Eingabeereignis ausgeblieben ist.
+  const beimVerlassen = (s: string) => {
+    if (s !== props.wert) props.onAendern(s);
+  };
   if (props.mehrzeilig)
     return (
       <textarea
@@ -106,6 +176,7 @@ export function TextFeld(props: {
         value={props.wert}
         placeholder={props.platzhalter}
         onInput={(e) => props.onAendern((e.target as HTMLTextAreaElement).value)}
+        onBlur={(e) => beimVerlassen((e.target as HTMLTextAreaElement).value)}
       />
     );
   return (
@@ -115,6 +186,7 @@ export function TextFeld(props: {
       value={props.wert}
       placeholder={props.platzhalter}
       onInput={(e) => props.onAendern((e.target as HTMLInputElement).value)}
+      onBlur={(e) => beimVerlassen((e.target as HTMLInputElement).value)}
     />
   );
 }
@@ -148,8 +220,13 @@ export function ZahlFeld(props: {
         value={text}
         placeholder={props.platzhalter}
         onFocus={() => (fokus.current = true)}
-        onBlur={() => {
+        onBlur={(e) => {
           fokus.current = false;
+          const n = zahlOderNull((e.target as HTMLInputElement).value);
+          if (n !== props.wert) {
+            props.onAendern(n);
+            return;
+          }
           setText(props.wert === null ? '' : String(props.wert).replace('.', ','));
         }}
         onInput={(e) => {
@@ -227,8 +304,6 @@ export function StatusSchalter(props: { status: MessStatus | null; aktiv: boolea
   );
 }
 
-/** Status für einen neu eingegebenen Wert: bisherigen behalten, eine bestätigte Annahme wird zu „gemessen“. */
-const eingabeStatus = (s: MessStatus | null): MessStatus => (s && s !== 'bestätigt' ? s : 'gemessen');
 
 /** Zahlenfeld mit Datenstatus gemessen/geschätzt. */
 export function MessFeld(props: {
@@ -246,9 +321,7 @@ export function MessFeld(props: {
         ganzzahl={props.ganzzahl !== false}
         einheit={props.einheit}
         platzhalter={props.platzhalter}
-        onAendern={(n) =>
-          props.onAendern(n === null ? { wert: null, status: null } : { wert: n, status: eingabeStatus(props.wert.status) })
-        }
+        onAendern={(n) => props.onAendern(mitStatus(n, props.wert.status))}
       />
       <StatusSchalter
         status={props.wert.status}
@@ -285,7 +358,7 @@ export function WahlMess(props: {
             class={`taste ${!andere && w === b ? 'aktiv' : ''}`}
             onClick={() => {
               setOffen(false);
-              props.onAendern(w === b && !andere ? { wert: null, status: null } : { wert: b, status: eingabeStatus(props.wert.status) });
+              props.onAendern(mitStatus(w === b && !andere ? null : b, props.wert.status));
             }}
           >
             {props.text ? props.text(b) : b}
@@ -301,7 +374,7 @@ export function WahlMess(props: {
           ganzzahl={props.ganzzahl !== false}
           autoFokus={offen}
           einheit={props.einheit}
-          onAendern={(n) => props.onAendern(n === null ? { wert: null, status: null } : { wert: n, status: eingabeStatus(props.wert.status) })}
+          onAendern={(n) => props.onAendern(mitStatus(n, props.wert.status))}
         />
       )}
       <StatusSchalter status={props.wert.status} aktiv={w !== null} onWahl={(s) => props.onAendern({ wert: w, status: s })} />
@@ -444,7 +517,6 @@ export function FotoLeiste(props: {
 }) {
   const input = useRef<HTMLInputElement>(null);
   const [laeuft, setLaeuft] = useState(false);
-  const [fehler, setFehler] = useState<string | null>(null);
   return (
     <div class="fotoleiste">
       <div class="feld-titel">
@@ -456,11 +528,14 @@ export function FotoLeiste(props: {
         {props.fotos.map((f) => (
           <Thumb key={f.foto_id} foto={f} onClick={() => fotoZeigen(f)} />
         ))}
-        <button class="foto-knopf" disabled={laeuft} onClick={() => input.current?.click()}>
+        <button class="foto-knopf" disabled={laeuft} onClick={() => {
+            const gesperrt = fotoGesperrt();
+            if (gesperrt) meldungZeigen(gesperrt, 'fehler', 'platz');
+            else input.current?.click();
+          }}>
           {laeuft ? 'speichert …' : `📷 ${props.knopfText ?? (props.fotos.length ? 'weiteres Foto' : 'Foto')}`}
         </button>
       </div>
-      {fehler && <div class="fehler">{fehler}</div>}
       <input
         ref={input}
         type="file"
@@ -473,11 +548,9 @@ export function FotoLeiste(props: {
           el.value = '';
           if (!dateien.length) return;
           setLaeuft(true);
-          setFehler(null);
           try {
+            // Fehler stehen in der Kopfzeile, auch nach einem Seitenwechsel.
             for (const d of dateien) await fotoAufnehmen(d, props.ziel);
-          } catch (err) {
-            setFehler(`Foto nicht gespeichert: ${(err as Error).message}`);
           } finally {
             setLaeuft(false);
           }

@@ -3,9 +3,23 @@ import { useEffect, useState } from 'preact/hooks';
 import * as DB from './db';
 import type { EinheitAufnahme, FotoMeta, FotoRolle, PlanEinheit, Projekt } from './model';
 import { fotoVerarbeiten, naechsterDateiname } from './fotos';
+import { fotoHalter, fotosNachtragen, hatFotoname } from './fotoabgleich';
 import { neueAufnahme, projektdateiLesen, projektEinspielen, type EinspielErgebnis } from './projekt';
 import { isoJetzt, uuid } from './util';
 import { fotoNichtExportiert, hatUnexportierteAenderungen } from './export';
+import {
+  allesGespeichert,
+  EndgueltigerFehler,
+  fehlerText,
+  hatUngespeichertes,
+  nachspeichern,
+  projektVergessen,
+  sichern,
+  sicherungVerbinden,
+  ungespeicherteEinheiten,
+  vorgangSichern,
+} from './sicherung';
+import { persistAnfordern, platzFuerFoto, platzMessen, type SpeicherStand } from './speicher';
 
 export type Route =
   | { name: 'start' }
@@ -24,8 +38,21 @@ interface Zustand {
   aufnahmen: Map<string, EinheitAufnahme>;
   fotos: Map<string, FotoMeta>;
   route: Route;
-  persistiert: boolean | null;
-  speicherFehler: string | null;
+  speicher: SpeicherStand;
+  /** Datenbank ließ sich beim Start nicht öffnen: nichts anzeigen, was den Bestand überschreiben könnte. */
+  startFehler: string | null;
+  /** Meldungen in der Kopfzeile, bis sie weggetippt werden. */
+  meldungen: Meldung[];
+  /** Anzahl Fotos, die gerade umgewandelt werden */
+  fotosInArbeit: number;
+  /** Die App ist schon in einem anderen Fenster offen. */
+  fensterGesperrt: boolean;
+}
+
+export interface Meldung {
+  id: string;
+  text: string;
+  art: 'warn' | 'fehler';
 }
 
 export const S: Zustand = {
@@ -35,8 +62,11 @@ export const S: Zustand = {
   aufnahmen: new Map(),
   fotos: new Map(),
   route: { name: 'start' },
-  persistiert: null,
-  speicherFehler: null,
+  speicher: { frei: null, belegt: null, gesamt: null, persistent: null },
+  startFehler: null,
+  meldungen: [],
+  fotosInArbeit: 0,
+  fensterGesperrt: false,
 };
 
 let version = 0;
@@ -62,19 +92,75 @@ export function useStore(): number {
   return version;
 }
 
+/** Meldung in der Kopfzeile. Gleiche Kennung ersetzt die bisherige Meldung. */
+export function meldungZeigen(text: string, art: Meldung['art'] = 'fehler', id: string = uuid()): void {
+  S.meldungen = [...S.meldungen.filter((m) => m.id !== id && m.text !== text), { id, text, art }];
+  melden();
+}
+
+export function meldungWeg(id: string): void {
+  if (!S.meldungen.some((m) => m.id === id)) return;
+  S.meldungen = S.meldungen.filter((m) => m.id !== id);
+  melden();
+}
+
+sicherungVerbinden({ aenderung: melden, endgueltig: (t) => meldungZeigen(t) });
+
 // ---------------- Navigation ----------------
 
 const ROUTE_KEY = 'aufnahme.route';
+const ANSICHT_KEY = 'letzte_ansicht';
+
+interface Ansicht {
+  projekt_id: string | null;
+  route: Route;
+}
+
+const aktuelleAnsicht = (): Ansicht => ({ projekt_id: S.projekt?.projekt_id ?? null, route: S.route });
+let ansichtOffen = false;
+
+/** Ansicht in der Datenbank merken (Weiterarbeiten nach Absturz). localStorage nur als Ersatz. */
+function ansichtMerken(): void {
+  ansichtOffen = true;
+  try {
+    localStorage.setItem(ROUTE_KEY, JSON.stringify(aktuelleAnsicht()));
+  } catch {
+    /* ohne localStorage weiter */
+  }
+  const r = S.route;
+  DB.einstellungSchreibenAktuell(ANSICHT_KEY, aktuelleAnsicht).then(
+    () => {
+      if (S.route === r) ansichtOffen = false;
+    },
+    () => undefined,
+  );
+}
+
+async function ansichtLesen(): Promise<Ansicht | null> {
+  const gemerkt = await DB.einstellungLesen<Ansicht>(ANSICHT_KEY);
+  if (gemerkt?.route) return gemerkt;
+  try {
+    const x = JSON.parse(localStorage.getItem(ROUTE_KEY) ?? 'null') as Ansicht | null;
+    return x?.route ? x : null;
+  } catch {
+    return null;
+  }
+}
 
 export function gehe(r: Route): void {
   S.route = r;
-  try {
-    localStorage.setItem(ROUTE_KEY, JSON.stringify(r));
-  } catch {
-    /* ohne Speicher weiter */
-  }
+  ansichtMerken();
   window.scrollTo(0, 0);
   melden();
+}
+
+/** Gemerkte Ansicht oder, falls es sie nicht mehr gibt, die nächsthöhere (Heizfläche → Raum → Einheit → Projekt). */
+export function routeWiederherstellen(r: Route): Route {
+  const kette: Route[] = [r];
+  if (r.name === 'hf') kette.push({ name: 'raum', eid: r.eid, rid: r.rid });
+  if (r.name === 'hf' || r.name === 'raum') kette.push({ name: 'einheit', eid: r.eid });
+  kette.push({ name: 'projekt' });
+  return kette.find(routeGueltig) ?? { name: 'start' };
 }
 
 function routeGueltig(r: Route): boolean {
@@ -95,36 +181,48 @@ function routeGueltig(r: Route): boolean {
 // ---------------- Laden ----------------
 
 export async function starten(): Promise<void> {
+  S.startFehler = null;
+  void persistAnfordern().then((p) => {
+    S.speicher = { ...S.speicher, persistent: p };
+    melden();
+  });
+  void platzAktualisieren();
   try {
     S.projekte = await DB.projekteLaden();
     const aktiv = await DB.einstellungLesen<string>('aktives_projekt');
     if (aktiv && S.projekte.some((p) => p.projekt_id === aktiv)) await projektOeffnen(aktiv, false);
-    // Beim ersten Start dauerhaften Speicher anfordern
-    // Nicht darauf warten: Manche Browser beantworten die Anfrage erst nach einer Rückfrage oder gar nicht.
-    // Der Start der App darf daran nicht hängen.
-    if (navigator.storage?.persisted) {
-      void (async () => {
-        try {
-          S.persistiert = await navigator.storage.persisted();
-          if (!S.persistiert && navigator.storage.persist) S.persistiert = await navigator.storage.persist();
-          melden();
-        } catch {
-          /* Anzeige bleibt „unbekannt“ */
-        }
-      })();
-    }
-    try {
-      const r = JSON.parse(localStorage.getItem(ROUTE_KEY) ?? 'null') as Route | null;
-      if (r && routeGueltig(r)) S.route = r;
-      else if (S.projekt) S.route = { name: 'projekt' };
-    } catch {
-      if (S.projekt) S.route = { name: 'projekt' };
-    }
+    const ansicht = await ansichtLesen();
+    if (S.projekt) S.route = { name: 'projekt' };
+    if (ansicht && ansicht.projekt_id === (S.projekt?.projekt_id ?? null)) S.route = routeWiederherstellen(ansicht.route);
   } catch (e) {
-    S.speicherFehler = `Speicher konnte nicht geöffnet werden: ${(e as Error).message}`;
+    S.startFehler = fehlerText(e);
   }
   S.bereit = true;
   melden();
+}
+
+async function platzAktualisieren(): Promise<void> {
+  const p = await platzMessen();
+  S.speicher = { ...S.speicher, ...p };
+  melden();
+}
+
+/** Speichern, wenn die App verlassen oder wieder geöffnet wird. Einmal beim Start anmelden. */
+export function ereignisseAnmelden(): void {
+  const sofort = () => {
+    nachspeichern(true);
+    if (ansichtOffen) ansichtMerken();
+  };
+  document.addEventListener('visibilitychange', () => {
+    sofort();
+    if (document.visibilityState === 'visible') void platzAktualisieren();
+  });
+  window.addEventListener('pagehide', sofort);
+  window.addEventListener('pageshow', sofort);
+  window.addEventListener('focus', () => nachspeichern());
+  window.addEventListener('beforeunload', (e) => {
+    if (hatUngespeichertes()) e.preventDefault();
+  });
 }
 
 /** Ab dieser Version liest die App Felder der Projektdatei, die ältere Versionen übergangen haben. */
@@ -159,33 +257,48 @@ export async function projektOeffnen(projekt_id: string, navigieren = true): Pro
       return;
     }
   }
+  await allesGespeichert();
   const [aufnahmen, fotos] = await Promise.all([DB.aufnahmenLaden(projekt_id), DB.fotoMetaLaden(projekt_id)]);
   S.projekt = p;
   S.aufnahmen = new Map(aufnahmen.map((a) => [a.einheit_id, a]));
+  // Was noch nicht gespeichert werden konnte, ist im Arbeitsspeicher neuer als in der Datenbank.
+  for (const a of ungespeicherteEinheiten(projekt_id)) S.aufnahmen.set(a.einheit_id, a);
   // Einheiten ohne Aufnahme-Datensatz anlegen (Sicherheitsnetz)
   for (const pe of p.einheiten) {
     if (!S.aufnahmen.has(pe.einheit_id)) {
       const a = neueAufnahme(p.projekt_id, pe);
       S.aufnahmen.set(pe.einheit_id, a);
-      await DB.aufnahmeSpeichern(a);
+      sichern(a);
     }
   }
   S.fotos = new Map(fotos.map((f) => [f.foto_id, f]));
+  // Fotos, deren Dateiname nach einem Absturz in der Aufnahme fehlt, nachtragen
+  for (const a of S.aufnahmen.values()) if (fotosNachtragen(a, fotos, isoJetzt())) sichern(a);
   await DB.einstellungSchreiben('aktives_projekt', projekt_id);
   if (navigieren) gehe({ name: 'projekt' });
   else melden();
 }
 
 export function projektSchliessen(): void {
+  if (hatUngespeichertes() || S.fotosInArbeit > 0) {
+    meldungZeigen('Es wird noch gespeichert. Projekt bitte gleich noch einmal schließen.', 'warn', 'schliessen');
+    nachspeichern();
+    return;
+  }
+  meldungWeg('schliessen');
   S.projekt = null;
   S.aufnahmen = new Map();
   S.fotos = new Map();
-  void DB.einstellungSchreiben('aktives_projekt', null);
+  DB.einstellungSchreiben('aktives_projekt', null).catch(() => undefined);
   gehe({ name: 'start' });
 }
 
 /** Neues Projekt anlegen oder neuere Fassung einspielen. */
 export async function projektImportieren(neu: Projekt, navigieren = true): Promise<EinspielErgebnis | null> {
+  if (!(await allesGespeichert()) || S.fotosInArbeit > 0)
+    throw new Error('Es ist noch nicht alles gespeichert. Projektdatei bitte erst danach laden.');
+  // Immer den Stand der Datenbank nehmen: Ein vorhandenes Projekt darf nie als neu gelten und überschrieben werden.
+  S.projekte = await DB.projekteLaden();
   const vorhanden = S.projekte.find((p) => p.projekt_id === neu.projekt_id);
   if (!vorhanden) {
     const aufnahmen = neu.einheiten.map((pe) => neueAufnahme(neu.projekt_id, pe));
@@ -209,6 +322,8 @@ export async function projektImportieren(neu: Projekt, navigieren = true): Promi
 }
 
 export async function projektEntfernen(projekt_id: string): Promise<void> {
+  await allesGespeichert();
+  projektVergessen(projekt_id);
   await DB.projektLoeschen(projekt_id);
   S.projekte = await DB.projekteLaden();
   if (S.projekt?.projekt_id === projekt_id) projektSchliessen();
@@ -216,21 +331,6 @@ export async function projektEntfernen(projekt_id: string): Promise<void> {
 }
 
 // ---------------- Ändern (Autosave) ----------------
-
-function speichern(a: EinheitAufnahme): void {
-  DB.aufnahmeSpeichern(a).then(
-    () => {
-      if (S.speicherFehler) {
-        S.speicherFehler = null;
-        melden();
-      }
-    },
-    (e: Error) => {
-      S.speicherFehler = `Speichern fehlgeschlagen: ${e.message}`;
-      melden();
-    },
-  );
-}
 
 /**
  * Ändert eine Einheit. fn bekommt die Aufnahme und einen Zeitstempel und setzt selbst
@@ -250,7 +350,7 @@ export function aendern(
     if (!a.zeit_start) a.zeit_start = jetzt;
     if (a.status === 'offen') a.status = 'in_arbeit';
   }
-  speichern(a);
+  sichern(a);
   melden();
 }
 
@@ -269,33 +369,100 @@ export interface FotoZiel {
   eintragen: (a: EinheitAufnahme, dateiname: string, jetzt: string) => void;
 }
 
-export async function fotoAufnehmen(datei: File, ziel: FotoZiel): Promise<FotoMeta> {
-  const a = S.aufnahmen.get(ziel.eid);
-  if (!a || !S.projekt) throw new Error('Einheit nicht gefunden');
-  const v = await fotoVerarbeiten(datei);
-  const jetzt = isoJetzt();
-  const dateiname = naechsterDateiname(a, ziel.praefix);
-  const meta: FotoMeta = {
-    foto_id: uuid(),
-    projekt_id: S.projekt.projekt_id,
-    einheit_id: ziel.eid,
-    dateiname,
-    rolle: ziel.rolle,
-    bezug_id: ziel.bezug_id,
-    groesse: v.blob.size,
-    breite: v.breite,
-    hoehe: v.hoehe,
-    erstellt_am: jetzt,
-    exportiert_am: null,
-  };
+/** Trägt den Dateinamen in die Aufnahme ein. Wirft, wenn es das Ziel (z. B. die Heizfläche) nicht mehr gibt. */
+function fotoEintragen(a: EinheitAufnahme, ziel: FotoZiel, dateiname: string, jetzt: string): void {
+  if (hatFotoname(a, dateiname)) return;
   ziel.eintragen(a, dateiname, jetzt);
   a.geaendert_am = jetzt;
   if (!a.zeit_start) a.zeit_start = jetzt;
   if (a.status === 'offen') a.status = 'in_arbeit';
-  await DB.fotoSpeichern(meta, { foto_id: meta.foto_id, blob: v.blob, thumb: v.thumb }, a);
-  S.fotos.set(meta.foto_id, meta);
+}
+
+/** Kopie der Aufnahme mit eingetragenem Foto. Die angezeigte Aufnahme bleibt unverändert. */
+function mitFoto(ziel: FotoZiel, dateiname: string, jetzt: string): EinheitAufnahme {
+  const a = S.aufnahmen.get(ziel.eid);
+  if (!a) throw new EndgueltigerFehler('Einheit nicht gefunden.');
+  const k = structuredClone(a);
+  try {
+    fotoEintragen(k, ziel, dateiname, jetzt);
+  } catch {
+    throw new EndgueltigerFehler('Das Ziel (z. B. die Heizfläche) wurde inzwischen gelöscht.');
+  }
+  return k;
+}
+
+let persistBeiFotoGefragt = false;
+
+/**
+ * Foto umwandeln und speichern: erst Bild und Metadaten (eine Transaktion), danach der Dateiname in der Aufnahme.
+ * Fehler erscheinen in der Kopfzeile. Kann nicht gespeichert werden, bleibt das Foto im Arbeitsspeicher und wird
+ * nachgespeichert (roter Balken). Gibt null zurück, wenn es (noch) nicht gespeichert ist.
+ */
+export async function fotoAufnehmen(datei: Blob, ziel: FotoZiel): Promise<FotoMeta | null> {
+  const pid = S.projekt?.projekt_id;
+  if (!persistBeiFotoGefragt && S.speicher.persistent !== true) {
+    persistBeiFotoGefragt = true;
+    void persistAnfordern().then((p) => {
+      S.speicher = { ...S.speicher, persistent: p };
+      melden();
+    });
+  }
+  S.fotosInArbeit++;
   melden();
-  return meta;
+  try {
+    if (!pid) throw new Error('Kein Projekt geöffnet.');
+    mitFoto(ziel, '', isoJetzt()); // Ziel vor der Umwandlung prüfen
+    const platz = await platzMessen();
+    S.speicher = { ...S.speicher, ...platz };
+    const urteil = platzFuerFoto(platz.frei);
+    if (urteil.art === 'sperre') throw new Error(urteil.text);
+    if (urteil.art === 'warnung') meldungZeigen(urteil.text, 'warn', 'platz');
+    const v = await fotoVerarbeiten(datei);
+    if (S.projekt?.projekt_id !== pid) throw new Error('Das Projekt wurde inzwischen gewechselt.');
+    const jetzt = isoJetzt();
+    mitFoto(ziel, '', jetzt); // Ziel nach der Umwandlung prüfen
+    const meta: FotoMeta = {
+      foto_id: uuid(),
+      projekt_id: pid,
+      einheit_id: ziel.eid,
+      // Zähler sofort erhöhen, damit zwei Fotos kurz nacheinander nie denselben Namen bekommen.
+      dateiname: naechsterDateiname(S.aufnahmen.get(ziel.eid)!, ziel.praefix),
+      rolle: ziel.rolle,
+      bezug_id: ziel.bezug_id,
+      groesse: v.blob.size,
+      breite: v.breite,
+      hoehe: v.hoehe,
+      erstellt_am: jetzt,
+      exportiert_am: null,
+    };
+    const gespeichert = await vorgangSichern(meta.foto_id, `Foto ${meta.dateiname}`, async () => {
+      if (S.projekt?.projekt_id !== pid) throw new Error('Projekt ist geschlossen.');
+      await DB.fotoSpeichern(meta, { foto_id: meta.foto_id, blob: v.blob, thumb: v.thumb }, () => mitFoto(ziel, meta.dateiname, jetzt));
+      if (S.projekt?.projekt_id !== pid) return; // wird beim nächsten Öffnen nachgetragen
+      S.fotos.set(meta.foto_id, meta);
+      const a = S.aufnahmen.get(ziel.eid);
+      if (!a) return;
+      try {
+        fotoEintragen(a, ziel, meta.dateiname, jetzt);
+      } catch {
+        meldungZeigen(`Foto ${meta.dateiname} ist gespeichert, sein Ziel wurde aber inzwischen gelöscht.`, 'warn');
+      }
+      sichern(a);
+    });
+    return gespeichert ? meta : null;
+  } catch (e) {
+    meldungZeigen(`Foto nicht gespeichert: ${fehlerText(e)}`);
+    return null;
+  } finally {
+    S.fotosInArbeit--;
+    melden();
+  }
+}
+
+/** Vor dem Öffnen der Kamera: Text, wenn kein Platz mehr für Fotos ist. */
+export function fotoGesperrt(): string | null {
+  const u = platzFuerFoto(S.speicher.frei);
+  return u.art === 'sperre' ? u.text : null;
 }
 
 export function fotosVon(eid: string, bezug_id: string, rolle?: FotoRolle): FotoMeta[] {
@@ -317,22 +484,23 @@ export async function fotosEntfernen(eid: string, ids: string[], mitAenderung = 
   if (!a) return;
   const namen = new Set(ids.map((id) => S.fotos.get(id)?.dateiname).filter(Boolean) as string[]);
   const jetzt = isoJetzt();
-  const filtern = (o: { fotos: string[]; geaendert_am: string | null }) => {
-    const vorher = o.fotos.length;
-    o.fotos = o.fotos.filter((n) => !namen.has(n));
-    if (o.fotos.length !== vorher) o.geaendert_am = jetzt;
+  const austragen = (x: EinheitAufnahme): EinheitAufnahme => {
+    for (const { obj } of fotoHalter(x)) {
+      const vorher = obj.fotos.length;
+      obj.fotos = obj.fotos.filter((n) => !namen.has(n));
+      if (obj.fotos.length !== vorher) obj.geaendert_am = jetzt;
+    }
+    if (mitAenderung) x.geaendert_am = jetzt;
+    return x;
   };
-  for (const r of a.raeume) {
-    r.heizflaechen.forEach(filtern);
-    r.fenster.forEach(filtern);
+  try {
+    await DB.fotosLoeschen(ids, () => austragen(structuredClone(a)));
+  } catch (e) {
+    meldungZeigen(`Fotos nicht gelöscht: ${fehlerText(e)}`);
+    throw e;
   }
-  (a.pruefpunkte ?? []).forEach(filtern);
-  if (a.heizzentrale) {
-    a.heizzentrale.punkte.forEach(filtern);
-    a.heizzentrale.abgaenge.forEach(filtern);
-  }
-  if (mitAenderung) a.geaendert_am = jetzt;
-  await DB.fotosLoeschen(ids, a);
+  austragen(a);
+  sichern(a);
   for (const id of ids) {
     S.fotos.delete(id);
     thumbFreigeben(id);

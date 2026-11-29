@@ -158,6 +158,8 @@ describe('Raum-Annahmen', () => {
     expect(r.beheizt_vor_ort).toBe('unklar');
     raumAnnahmePruefen(r, pr, 'beheizt', null);
     expect(r.beheizt_vor_ort).toBeNull();
+    // Seit 1.7.0 überschreibt „passt“ keine Messung (tests/export170.test.ts), daher hier ohne Messwert.
+    r.lichte_hoehe_m = { wert: null, status: null };
     raumAnnahmePruefen(r, pr, 'lichte_hoehe_m', 'bestaetigt');
     raumAnnahmePruefen(r, pr, 'lichte_hoehe_m', 'unklar');
     expect(r.lichte_hoehe_m).toEqual({ wert: null, status: null });

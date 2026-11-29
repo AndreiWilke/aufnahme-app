@@ -216,7 +216,7 @@ describe.skipIf(echte.length === 0)('Echte Projektdateien (nur lokal)', () => {
   }
 
   const ism = join(DATA, 'ismaninger136.objekt.json');
-  it.skipIf(!existsSync(ism))('ismaninger136 Fassung 3: 47 Einheiten, 295 Räume, 278 Prüfpunkte, Annahmen und Fenster laut Plan', () => {
+  it.skipIf(!existsSync(ism))('ismaninger136 Fassung 4: 47 Einheiten, 295 Räume, 278 Prüfpunkte, Annahmen und Fenster laut Plan', () => {
     const roh = JSON.parse(readFileSync(ism, 'utf-8')) as RohDatei;
     const r = pruefeFormat(roh);
     const { p, anzahlRaeume, anzahlPruefpunkte } = r;
@@ -232,14 +232,18 @@ describe.skipIf(echte.length === 0)('Echte Projektdateien (nur lokal)', () => {
     expect(w204.raeume.find((x) => x.raum_id === 'EH007-R03')!.fenster_plan!.map((f) => f.id)).toEqual(['EH007-R03-F01', 'EH007-R03-F02']);
     expect(w204.raeume.find((x) => x.raum_id === 'EH007-R03')!.annahmen!.lichte_hoehe_m!.wert).toBeGreaterThan(2);
     expect(roh.einheiten.find((e) => e.id === 'HZ')!.raeume).toHaveLength(0);
+    // Fassung 4 (Stand 29.11.2026): EH066 Fr 08:00, EH015 (Whg. 203) als einzige Wohnung am Freitag, 15:45.
+    expect(p.stand).toBe('2026-11-29');
+    expect(roh.einheiten.find((e) => e.id === 'EH066')!.termin).toBe('2026-12-04T08:00');
+    expect(roh.einheiten.find((e) => e.id === 'EH015')!.termin).toBe('2026-12-04T15:45');
     // Freitag: Heizzentrale, ALLG und Gewerbe. Samstag: Wohnungen und die Allgemeinflächen je Geschoss (ALLG-1OG …).
     for (const e of roh.einheiten) {
-      const samstag = e.art === 'Wohnung' || (e.art === 'Allgemein' && e.id !== 'ALLG');
+      const samstag = (e.art === 'Wohnung' && e.id !== 'EH015') || (e.art === 'Allgemein' && e.id !== 'ALLG');
       expect(e.termin.slice(0, 10), e.id).toBe(samstag ? '2026-12-05' : '2026-12-04');
     }
     const tage = gruppiertNachTag(p.einheiten);
-    expect(tage.map(([t, l]) => [t, l.length])).toEqual([['2026-12-04', 23], ['2026-12-05', 24]]);
-    expect(tage[0][1].slice(0, 2).map((e) => e.einheit_id)).toEqual(['HZ', 'ALLG']);
+    expect(tage.map(([t, l]) => [t, l.length])).toEqual([['2026-12-04', 24], ['2026-12-05', 23]]);
+    expect(tage[0][1].slice(0, 3).map((e) => e.einheit_id)).toEqual(['EH066', 'HZ', 'ALLG']);
     for (const id of ['ALLG-1OG', 'ALLG-2OG', 'ALLG-3OG', 'ALLG-4OG'])
       expect(p.einheiten.find((e) => e.einheit_id === id)?.art, id).toBe('allgemein');
     const allg = p.einheiten.find((e) => e.einheit_id === 'ALLG')!;

@@ -22,7 +22,8 @@ export type ExportArt = 'komplett' | 'delta';
 export function hatUnexportierteAenderungen(a: EinheitAufnahme): boolean {
   if (!a.geaendert_am) return false;
   if (!a.letzter_export) return true;
-  return zeitVergleich(a.geaendert_am, a.letzter_export) > 0;
+  // Zeitstempel in Sekunden: im Zweifel (gleiche Sekunde) noch einmal exportieren.
+  return zeitVergleich(a.geaendert_am, a.letzter_export) >= 0;
 }
 
 export function fotoNichtExportiert(f: FotoMeta): boolean {
@@ -58,6 +59,7 @@ function hfExport(h: Heizflaeche) {
     },
     notiz: h.notiz,
     fotos: [...h.fotos],
+    kopie_von: h.kopie_von ?? null,
     geaendert_am: h.geaendert_am,
   };
 }
@@ -164,6 +166,7 @@ export function aufnahmeJson(
   art: ExportArt,
   umfang: string,
   exportZeit: string,
+  teil?: { nr: number; von: number },
 ) {
   return {
     schema_version: SCHEMA_VERSION,
@@ -172,6 +175,7 @@ export function aufnahmeJson(
     app_version: APP_VERSION,
     export_art: art,
     export_umfang: umfang,
+    ...(teil ? { export_teil: teil } : {}),
     projekt: {
       name: projekt.name,
       importiert_am: projekt.importiert_am,
@@ -279,6 +283,7 @@ export function csvDateien(projekt: Projekt, aufnahmen: EinheitAufnahme[]): Reco
           h.bautiefe_mm.wert, h.bautiefe_mm.status, h.gliederzahl, h.anschluss,
           h.ventil.hersteller_text, h.ventil.voreinstellung_ablesbar, h.ventil.voreinstellung_wert, h.ventil.thermostatkopf,
           h.lage, h.nische_vorhanden, h.nische_mm.breite, h.nische_mm.hoehe, h.nische_mm.status, h.notiz, h.fotos.join(', '), h.geaendert_am,
+          h.kopie_von,
         ]);
       }
       for (const f of r.fenster) {
@@ -325,7 +330,7 @@ export function csvDateien(projekt: Projekt, aufnahmen: EinheitAufnahme[]): Reco
       ['einheit_id', 'raum_id', 'raum_name', 'hf_id', 'nr', 'art', 'typ', 'bauhoehe_mm', 'bauhoehe_status',
         'baulaenge_mm', 'baulaenge_status', 'bautiefe_mm', 'bautiefe_status', 'gliederzahl', 'anschluss',
         'ventil_hersteller_text', 'ventil_voreinstellung_ablesbar', 'ventil_voreinstellung_wert', 'ventil_thermostatkopf',
-        'lage', 'nische_vorhanden', 'nische_breite_mm', 'nische_hoehe_mm', 'nische_status', 'notiz', 'fotos', 'geaendert_am'],
+        'lage', 'nische_vorhanden', 'nische_breite_mm', 'nische_hoehe_mm', 'nische_status', 'notiz', 'fotos', 'geaendert_am', 'kopie_von'],
       hf,
     ),
     'fenster.csv': csv(
@@ -364,6 +369,10 @@ export interface ExportEingabe {
   art: ExportArt;
   umfang: string;
   umfangKurz: string;
+  /** Seit 1.7.0: Nummer des Teils beim Export in Teilen */
+  teil?: { nr: number; von: number };
+  /** Zeitpunkt für den Dateinamen (alle Teile eines Exports tragen denselben) */
+  namenszeit?: Date;
   fotoLaden: (foto_id: string) => Promise<Blob | undefined>;
   fortschritt?: (fertig: number, gesamt: number) => void;
 }
@@ -379,8 +388,8 @@ export interface ExportErgebnis {
 export async function zipErstellen(e: ExportEingabe): Promise<ExportErgebnis> {
   const jetzt = new Date();
   const exportZeit = isoJetzt(jetzt);
-  const dateiname = exportDateiname(e.projekt.projekt_id, e.art, e.umfangKurz, jetzt);
-  const teile: Uint8Array[] = [];
+  const dateiname = exportDateiname(e.projekt.projekt_id, e.art, e.umfangKurz, e.namenszeit ?? jetzt);
+  const teile: BlobPart[] = [];
   let fehler: Error | null = null;
   let fertig!: () => void;
   const ende = new Promise<void>((r) => (fertig = r));
@@ -391,7 +400,8 @@ export async function zipErstellen(e: ExportEingabe): Promise<ExportErgebnis> {
       fertig();
       return;
     }
-    teile.push(daten);
+    // Fotos gleich als Blob ablegen, damit sie nicht bis zum Schluss im Arbeitsspeicher der App stehen.
+    teile.push(daten.length > 64 * 1024 ? new Blob([daten as BlobPart]) : (daten as BlobPart));
     if (final) fertig();
   });
 
@@ -404,7 +414,7 @@ export async function zipErstellen(e: ExportEingabe): Promise<ExportErgebnis> {
 
   textDatei(
     'aufnahme.json',
-    JSON.stringify(aufnahmeJson(e.projekt, e.aufnahmen, e.art, e.umfang, exportZeit), null, 2),
+    JSON.stringify(aufnahmeJson(e.projekt, e.aufnahmen, e.art, e.umfang, exportZeit, e.teil), null, 2),
   );
   for (const [name, inhalt] of Object.entries(csvDateien(e.projekt, e.aufnahmen))) textDatei(name, inhalt);
 
@@ -412,14 +422,20 @@ export async function zipErstellen(e: ExportEingabe): Promise<ExportErgebnis> {
   const exportiert: FotoMeta[] = [];
   let i = 0;
   for (const m of e.fotos) {
-    const blob = await e.fotoLaden(m.foto_id);
+    // Ein einzelnes unlesbares Foto darf den Export nicht verhindern. Es wird gemeldet und nicht als exportiert markiert.
+    let daten: Uint8Array | null = null;
+    try {
+      const blob = await e.fotoLaden(m.foto_id);
+      if (blob) daten = new Uint8Array(await blob.arrayBuffer());
+    } catch {
+      daten = null;
+    }
     i++;
     e.fortschritt?.(i, e.fotos.length);
-    if (!blob) {
+    if (!daten) {
       fehlendeFotos.push(m.dateiname);
       continue;
     }
-    const daten = new Uint8Array(await blob.arrayBuffer());
     // JPEG ist bereits komprimiert: ohne erneute Kompression speichern (schneller, weniger Speicher)
     const f = new ZipPassThrough(`fotos/${m.einheit_id}/${m.dateiname}`);
     f.mtime = new Date(m.erstellt_am);
@@ -432,6 +448,6 @@ export async function zipErstellen(e: ExportEingabe): Promise<ExportErgebnis> {
   await ende;
   if (fehler) throw fehler;
 
-  const datei = new File(teile as BlobPart[], dateiname, { type: 'application/zip' });
+  const datei = new File(teile, dateiname, { type: 'application/zip' });
   return { datei, dateiname, exportZeit, fotosExportiert: exportiert, fehlendeFotos };
 }

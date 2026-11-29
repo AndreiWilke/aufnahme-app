@@ -1,4 +1,4 @@
-import { S, useStore } from './store';
+import { S, starten, useStore } from './store';
 import { FotoViewer } from './ui/common';
 import { PlanViewer } from './ui/plan';
 import { HilfeViewer } from './ui/hilfe';
@@ -37,7 +37,27 @@ function Seite() {
 
 export function App() {
   useStore();
+  if (S.fensterGesperrt)
+    return (
+      <main class="inhalt sperrseite">
+        <h1>App ist schon in einem anderen Fenster offen</h1>
+        <p>Damit keine Eingaben überschrieben werden, arbeitet nur ein Fenster. Bitte das andere Fenster benutzen oder schließen.</p>
+        <p>Sobald es geschlossen ist, geht es hier von selbst weiter. Hilft das nicht: App im App-Umschalter ganz beenden und neu öffnen.</p>
+      </main>
+    );
   if (!S.bereit) return <div class="laden">Lädt …</div>;
+  // Ohne Datenbank nichts anbieten, was den Bestand überschreiben könnte.
+  if (S.startFehler)
+    return (
+      <main class="inhalt sperrseite">
+        <h1>Speicher konnte nicht geöffnet werden</h1>
+        <p>{S.startFehler}</p>
+        <p>Die Aufnahmen sind dadurch nicht gelöscht. Bitte erneut versuchen, sonst die App ganz beenden und neu öffnen.</p>
+        <button class="knopf gross primaer" onClick={() => void starten()}>
+          Erneut versuchen
+        </button>
+      </main>
+    );
   // key: bei jedem Seitenwechsel frischer Komponentenzustand
   return (
     <>

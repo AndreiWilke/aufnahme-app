@@ -54,15 +54,24 @@ export function nachVorbefuellung(alt: Messwert, neu: Messwert, annahme: number 
     annahme !== undefined &&
     alt.status === 'geschätzt' &&
     alt.wert === annahme &&
-    neu.wert !== null &&
     neu.wert !== annahme &&
     neu.status === 'geschätzt'
   )
-    return { wert: neu.wert, status: 'gemessen' };
+    // Vorbefüllung geleert: Der nächste eingetippte Wert gilt als gemessen.
+    return neu.wert === null ? leer() : { wert: neu.wert, status: 'gemessen' };
   return neu;
 }
 
 // ---------------- Prüfpunkte ----------------
+
+/**
+ * „passt“ überschreibt nie einen gemessenen Wert. Weicht die Messung von der Annahme ab, gilt die Annahme als
+ * geändert (sonst stünde „bestätigt“ neben einem anderen Messwert im Export).
+ */
+function messungBehalten(m: Messwert, annahme: number | null | undefined): 'nein' | 'gleich' | 'abweichend' {
+  if (m.status !== 'gemessen' || m.wert === null) return 'nein';
+  return annahme === null || annahme === undefined || m.wert === annahme ? 'gleich' : 'abweichend';
+}
 
 /**
  * Setzt die Prüfung einer Annahme an einem Prüfpunkt. Gleicher Knopf noch einmal: Prüfung zurücknehmen (null).
@@ -86,7 +95,9 @@ export function ppPruefen(q: Pruefpunkt, d: PlanPruefpunkt, b: Bestaetigung | nu
   q.annahme_stand = ppStand(ann);
   if (b === 'bestaetigt') {
     q.erledigt = true;
-    if (zahl && ann && ann.wert !== null) q.wert = { wert: ann.wert, status: 'bestätigt' };
+    const messung = zahl ? messungBehalten(q.wert, ann?.wert) : 'nein';
+    if (messung === 'abweichend') q.bestaetigung = 'geaendert';
+    else if (messung === 'nein' && zahl && ann && ann.wert !== null) q.wert = { wert: ann.wert, status: 'bestätigt' };
   } else if (b === 'geaendert') {
     q.erledigt = false;
     if (zahl && (q.wert.wert === null || wertAusAnnahme))
@@ -127,8 +138,11 @@ export function raumAnnahmePruefen(r: Raum, pr: PlanRaum, k: RaumAnnahmeSchluess
     const ann = pr.annahmen?.lichte_hoehe_m;
     const h = r.lichte_hoehe_m ?? leer();
     const ausAnnahme = h.status === 'bestätigt';
-    if (b === 'bestaetigt') r.lichte_hoehe_m = ann ? { wert: ann.wert, status: 'bestätigt' } : h;
-    else if (b === 'geaendert') {
+    if (b === 'bestaetigt') {
+      const messung = messungBehalten(h, ann?.wert);
+      if (messung === 'abweichend') best[k] = 'geaendert';
+      r.lichte_hoehe_m = ann && messung === 'nein' ? { wert: ann.wert, status: 'bestätigt' } : h;
+    } else if (b === 'geaendert') {
       if (h.wert === null || ausAnnahme) r.lichte_hoehe_m = ann ? { wert: ann.wert, status: 'geschätzt' } : leer();
     } else if (ausAnnahme) r.lichte_hoehe_m = leer();
   } else {
@@ -248,6 +262,8 @@ export function raumWieAngenommen(r: Raum, pr: PlanRaum, jetzt: string): number 
   }
   for (const pf of pr.fenster_plan ?? []) {
     if ((fensterPlanPruefung(r, pf.id)?.bestaetigung ?? null) === null) {
+      // Ein vor Ort erfasster Datensatz wird nie durch die Annahme ersetzt.
+      if (r.fenster.some((f) => f.fenster_plan_id === pf.id)) continue;
       fensterPlanPruefen(r, pf, 'bestaetigt', jetzt);
       n++;
     }

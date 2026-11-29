@@ -79,7 +79,7 @@ export async function lasttestErzeugen(anzahl: number, fortschritt: (n: number) 
           const rolle = k === 0 ? 'Front' : 'Ventil';
           const a = S.aufnahmen.get(pe.einheit_id)!;
           const datei = await testbild(`${pe.einheit_id} R${pr.nr} HK${hf.nr} ${rolle}`, n * 7);
-          await fotoAufnehmen(datei, {
+          const meta = await fotoAufnehmen(datei, {
             eid: pe.einheit_id,
             praefix: fotoPraefix(a, { art: 'hf', raumNr: pr.nr, raumName: pr.name, hfNr: hf.nr, rolle }),
             rolle,
@@ -90,6 +90,7 @@ export async function lasttestErzeugen(anzahl: number, fortschritt: (n: number) 
               x.geaendert_am = jetzt;
             },
           });
+          if (!meta) throw new Error('Foto nicht gespeichert');
           n++;
           fortschritt(n);
         }

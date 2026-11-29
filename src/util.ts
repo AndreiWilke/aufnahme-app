@@ -44,6 +44,15 @@ export function setzeMesswert(alt: Messwert, wert: number | null, status?: MessS
   return { wert, status: status ?? alt.status ?? 'gemessen' };
 }
 
+/**
+ * Neuer Wert aus einem Eingabefeld: Der Status bleibt, auch beim Leeren zum Neutippen. Ohne Status gilt „gemessen“;
+ * eine bestätigte Annahme wird mit einem neuen Wert zu „gemessen“.
+ */
+export function mitStatus(wert: number | null, bisher: MessStatus | null): Messwert {
+  const s = bisher === 'bestätigt' ? null : bisher;
+  return { wert, status: wert === null ? s : (s ?? 'gemessen') };
+}
+
 /** Kurzform für Dateinamen: Umlaute bleiben erhalten, Leerzeichen/Punkte/Sonderzeichen entfallen. */
 export function kurz(text: string, max = 24): string {
   const t = text

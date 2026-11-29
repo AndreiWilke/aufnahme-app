@@ -68,6 +68,11 @@ export function neueHeizflaeche(r: Raum, jetzt: string, vorlage?: Heizflaeche): 
     k.hf_id = uuid();
     k.nr = nr;
     k.fotos = [];
+    // Am zweiten Ventil hat noch niemand nachgesehen.
+    k.ventil.voreinstellung_ablesbar = null;
+    k.ventil.voreinstellung_wert = '';
+    k.notiz = '';
+    k.kopie_von = vorlage.hf_id;
     k.geaendert_am = jetzt;
     return k;
   }
@@ -207,12 +212,12 @@ function FensterBlock(props: { a: EinheitAufnahme; r: Raum; f: Fenster; titel: s
   const fotos = fotosVon(a.einheit_id, f.fenster_id, 'Fenster');
   const stempel = fotosVon(a.einheit_id, f.fenster_id, 'Glasstempel');
   const [stempelOffen, setStempelOffen] = useState(false);
-  /** Maß ändern: Status bleibt erhalten, ohne Maße kein Status. */
+  /** Maß ändern: Status bleibt erhalten, auch beim Leeren zum Neutippen (im Export ohne Maße kein Status). */
   const mass = (fn: (x: Fenster) => void) =>
     set((x) => {
       fn(x);
-      if (x.breite_mm === null && x.hoehe_mm === null) x.masse_status = null;
-      else if (!x.masse_status) x.masse_status = 'gemessen';
+      const leer = x.breite_mm === null && x.hoehe_mm === null;
+      if (!leer && !x.masse_status) x.masse_status = 'gemessen';
     });
   /** Standardmaß antippen: beide Maße setzen (geschätzt), nochmal antippen leert sie. */
   const standard = (b: number, h: number) =>

@@ -1,7 +1,7 @@
 // Datenmodell der Aufnahme. Entspricht UEBERGABE.md Abschnitt 5 (aufnahme.json, schema_version 1).
 // Feldwerte sind feste Schlüssel; die deutschen Anzeigetexte stehen in den *_TEXT-Tabellen.
 
-export const APP_VERSION = '1.6.0';
+export const APP_VERSION = '1.7.0';
 export const SCHEMA_VERSION = 1;
 
 /**
@@ -10,7 +10,10 @@ export const SCHEMA_VERSION = 1;
  */
 export type MessStatus = 'gemessen' | 'geschätzt' | 'bestätigt';
 
-/** Ein Messwert mit Datenstatus. Ist wert null, ist auch status null. */
+/**
+ * Ein Messwert mit Datenstatus. Seit 1.7.0 bleibt der Status beim Leeren zum Neutippen stehen (wert null, status
+ * geschätzt); im Export ist der Status ohne Wert immer null.
+ */
 export interface Messwert {
   wert: number | null;
   status: MessStatus | null;
@@ -214,6 +217,8 @@ export interface Heizflaeche {
   nische_vorhanden?: boolean;
   notiz: string;
   fotos: string[];
+  /** Seit 1.7.0: hf_id der Vorlage bei „Gleicher Heizkörper nochmal“. */
+  kopie_von?: string | null;
   geaendert_am: string | null;
 }
 

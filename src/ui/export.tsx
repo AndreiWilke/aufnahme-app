@@ -1,16 +1,19 @@
 import { useState } from 'preact/hooks';
 import type { EinheitAufnahme, FotoMeta } from '../model';
-import { fotoBlobLaden, exportMarkieren } from '../db';
+import { fotoBlobLaden } from '../db';
+import { alsExportiertMarkieren, sortiert, vorExportPruefen } from '../exportlauf';
+import { allesGespeichert, fehlerText } from '../sicherung';
 import { fotoNichtExportiert, hatUnexportierteAenderungen, zipErstellen, type ExportArt, type ExportErgebnis } from '../export';
-import { fotosDerEinheit, gehe, melden, S } from '../store';
-import { formatBytes, formatDatum, formatZeit } from '../util';
+import { fotosDerEinheit, gehe, S } from '../store';
+import { formatBytes, formatDatum, formatZeit, isoJetzt } from '../util';
 import { exportMaengel } from '../pruefung';
 import { Feld, Hinweis, Kopf, Tasten } from './common';
 import { einheitOeffnen, gruppiertNachTag } from './projekt';
+import { dateiHerunterladen, dateiTeilen } from './teilen';
 
 type Umfang = { art: 'einheit'; eid: string } | { art: 'tag'; tag: string } | { art: 'alle' };
 
-const WARN_GROESSE = 300 * 1024 * 1024;
+const WARN_GROESSE = 150 * 1024 * 1024;
 
 function umfangEinheiten(u: Umfang): EinheitAufnahme[] {
   const p = S.projekt!;
@@ -30,8 +33,7 @@ function auswahl(u: Umfang, art: ExportArt): { aufnahmen: EinheitAufnahme[]; fot
       ? alle
       : alle.filter((a) => hatUnexportierteAenderungen(a) || fotosDerEinheit(a.einheit_id).some(fotoNichtExportiert));
   const fotos = aufnahmen.flatMap((a) => fotosDerEinheit(a.einheit_id)).filter((f) => art === 'komplett' || fotoNichtExportiert(f));
-  fotos.sort((x, y) => x.einheit_id.localeCompare(y.einheit_id) || x.dateiname.localeCompare(y.dateiname));
-  return { aufnahmen, fotos };
+  return { aufnahmen, fotos: sortiert(fotos) };
 }
 
 function umfangText(u: Umfang): { lang: string; kurz: string } {
@@ -43,17 +45,13 @@ function umfangText(u: Umfang): { lang: string; kurz: string } {
   return { lang: 'Gesamtes Projekt', kurz: 'alle' };
 }
 
-async function exportAbschliessen(erg: ExportErgebnis, aufnahmen: EinheitAufnahme[]) {
-  for (const a of aufnahmen) a.letzter_export = erg.exportZeit;
-  const metas = erg.fotosExportiert.map((m) => ({ ...m, exportiert_am: m.exportiert_am ?? erg.exportZeit }));
-  await exportMarkieren(aufnahmen, metas);
-  for (const m of metas) S.fotos.set(m.foto_id, m);
-  melden();
-}
-
 export function ExportSeite(props: { eid?: string }) {
   const p = S.projekt!;
-  const [umfang, setUmfang] = useState<Umfang>(props.eid ? { art: 'einheit', eid: props.eid } : { art: 'tag', tag: p.einheiten[0]?.datum ?? '' });
+  const [umfang, setUmfang] = useState<Umfang>(() => {
+    if (props.eid) return { art: 'einheit', eid: props.eid };
+    const heute = isoJetzt().slice(0, 10);
+    return { art: 'tag', tag: p.einheiten.some((e) => e.datum === heute) ? heute : (gruppiertNachTag(p.einheiten)[0]?.[0] ?? '') };
+  });
   const [art, setArt] = useState<ExportArt>('delta');
   const [laeuft, setLaeuft] = useState<string | null>(null);
   const [fertig, setFertig] = useState<{ erg: ExportErgebnis; aufnahmen: EinheitAufnahme[] } | null>(null);
@@ -74,7 +72,10 @@ export function ExportSeite(props: { eid?: string }) {
       return;
     }
     setLaeuft('ZIP wird erstellt …');
+    const warnungen: string[] = [];
     try {
+      if (!(await allesGespeichert())) warnungen.push('Es ist noch nicht alles gespeichert (roter Balken).');
+      warnungen.push(...(await vorExportPruefen(aufnahmen)));
       const erg = await zipErstellen({
         projekt: p,
         aufnahmen,
@@ -86,8 +87,8 @@ export function ExportSeite(props: { eid?: string }) {
         fortschritt: (n, g) => setLaeuft(`ZIP wird erstellt … Foto ${n} von ${g}`),
       });
       setFertig({ erg, aufnahmen });
-      if (erg.fehlendeFotos.length)
-        setMeldung({ text: `${erg.fehlendeFotos.length} Fotos fehlen im Speicher: ${erg.fehlendeFotos.slice(0, 5).join(', ')}`, art: 'warn' });
+      if (erg.fehlendeFotos.length) warnungen.push(`${erg.fehlendeFotos.length} Fotos nicht lesbar: ${erg.fehlendeFotos.slice(0, 5).join(', ')}`);
+      if (warnungen.length) setMeldung({ text: warnungen.join(' · '), art: 'warn' });
     } catch (e) {
       setMeldung({ text: `Export fehlgeschlagen: ${(e as Error).message}`, art: 'fehler' });
     } finally {
@@ -95,41 +96,26 @@ export function ExportSeite(props: { eid?: string }) {
     }
   };
 
-  const teilen = async () => {
-    if (!fertig) return;
-    const { erg } = fertig;
-    const daten = { files: [erg.datei], title: erg.dateiname };
-    if (navigator.canShare && navigator.canShare(daten)) {
-      try {
-        await navigator.share(daten);
-        await exportAbschliessen(erg, fertig.aufnahmen);
-        setMeldung({ text: `Exportiert: ${erg.dateiname}`, art: 'info' });
-        setFertig(null);
-      } catch (e) {
-        if ((e as Error).name === 'AbortError') setMeldung({ text: 'Teilen abgebrochen. Der Export ist nicht als erledigt markiert.', art: 'warn' });
-        else setMeldung({ text: `Teilen nicht möglich: ${(e as Error).message}. Bitte „Herunterladen“ nutzen.`, art: 'fehler' });
-      }
-    } else {
-      setMeldung({ text: 'Teilen wird von diesem Browser nicht unterstützt. Bitte „Herunterladen“ nutzen.', art: 'warn' });
+  const abschliessen = async (f: { erg: ExportErgebnis; aufnahmen: EinheitAufnahme[] }) => {
+    try {
+      await alsExportiertMarkieren(f.erg, f.aufnahmen.map((a) => a.einheit_id));
+      setMeldung({ text: `Exportiert: ${f.erg.dateiname}`, art: 'info' });
+      setFertig(null);
+    } catch (e) {
+      setMeldung({ text: `Datei ist gesichert, der Vermerk „exportiert“ ließ sich aber nicht speichern: ${fehlerText(e)}`, art: 'fehler' });
     }
   };
 
-  const herunterladen = async () => {
+  const teilen = async () => {
     if (!fertig) return;
-    const { erg } = fertig;
-    const url = URL.createObjectURL(erg.datei);
-    const el = document.createElement('a');
-    el.href = url;
-    el.download = erg.dateiname;
-    document.body.appendChild(el);
-    el.click();
-    el.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 60_000);
-    if (confirm('Wurde die Datei gespeichert? Dann wird der Export als erledigt markiert.')) {
-      await exportAbschliessen(erg, fertig.aufnahmen);
-      setMeldung({ text: `Exportiert: ${erg.dateiname}`, art: 'info' });
-      setFertig(null);
-    }
+    const r = await dateiTeilen(fertig.erg.datei);
+    if (r.art === 'geteilt') await abschliessen(fertig);
+    else if (r.art === 'abgebrochen') setMeldung({ text: 'Teilen abgebrochen. Der Export ist nicht als erledigt markiert.', art: 'warn' });
+    else setMeldung({ text: r.text ? `${r.text} Bitte „Herunterladen“ nutzen.` : 'Bitte noch einmal antippen.', art: 'warn' });
+  };
+
+  const herunterladen = async () => {
+    if (fertig && dateiHerunterladen(fertig.erg.datei, 'Wurde die Datei gespeichert? Dann wird der Export als erledigt markiert.')) await abschliessen(fertig);
   };
 
   return (
@@ -137,7 +123,7 @@ export function ExportSeite(props: { eid?: string }) {
       <Kopf titel="Export" unter={p.name} zurueck={() => {
           const pe = props.eid ? p.einheiten.find((e) => e.einheit_id === props.eid) : undefined;
           if (pe) einheitOeffnen(pe);
-          else gehe({ name: 'projekt' });
+          else gehe({ name: 'einstellungen' });
         }} />
       <main class="inhalt">
         <Feld titel="Umfang">
@@ -175,7 +161,7 @@ export function ExportSeite(props: { eid?: string }) {
             {aufnahmen.length} Einheiten · {fotos.length} Fotos · ca. {formatBytes(groesse)}
           </div>
           {groesse > WARN_GROESSE && (
-            <Hinweis art="warn">Sehr groß für den Arbeitsspeicher des Browsers. Besser je Einheit exportieren.</Hinweis>
+            <Hinweis art="warn">Sehr groß für den Arbeitsspeicher des Browsers. Besser den Export auf der Projektseite nutzen (in Teilen).</Hinweis>
           )}
         </div>
 
