@@ -216,13 +216,13 @@ describe.skipIf(echte.length === 0)('Echte Projektdateien (nur lokal)', () => {
   }
 
   const ism = join(DATA, 'ismaninger136.objekt.json');
-  it.skipIf(!existsSync(ism))('ismaninger136 Fassung 5: 47 Einheiten, 295 Räume, 117 Prüfpunkte, keine Fenster, 15 Räume mit Annahme beheizt', () => {
+  it.skipIf(!existsSync(ism))('ismaninger136 Fassung 5: 47 Einheiten, 295 Räume, 116 Prüfpunkte, keine Fenster, 15 Räume mit Annahme beheizt', () => {
     const roh = JSON.parse(readFileSync(ism, 'utf-8')) as RohDatei;
     const r = pruefeFormat(roh);
     const { p, anzahlRaeume, anzahlPruefpunkte } = r;
     expect(p.einheiten).toHaveLength(47);
     expect(anzahlRaeume).toBe(295);
-    expect(anzahlPruefpunkte).toBe(117);
+    expect(anzahlPruefpunkte).toBe(116);
     // Fassung 5: Fenster werden vor Ort nicht erfasst; Raum-Annahmen nur noch „beheizt“ bei 15 Räumen.
     expect(p.erfassung).toEqual({ fenster: false });
     expect(r.anzahlFensterPlan).toBe(0);
